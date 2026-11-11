@@ -1,71 +1,79 @@
 # 02 - Domain Models & Data Entity Specification
 
 ```
-+--------------------+            +------------------------+
-|   ApplicationUser  | 1        * |       InviteToken      |
-|--------------------|------------|------------------------|
-| Id (PK)            |            | Id (PK)                |
-| Username           |            | TokenHash              |
-| PasswordHash       |            | CreatedByUserId (FK)   |
-| Role (Admin/User)  |            | ExpiresUtc             |
-| InstapaperToken    |            | ConsumedUtc            |
-| InstapaperSecret   |            +------------------------+
-+--------------------+
++--------------------------+            +------------------------+
+|     ApplicationUser      | 1        * |       InviteToken      |
+|  (IdentityUser<Guid>)    |------------|------------------------|
+|--------------------------|            | Id (PK)                |
+| Id (PK)                  |            | TokenHash (unique)     |
+| UserName                 |            | CreatedByUserId (FK)   |
+| PasswordHash             |            | ExpiresUtc             |
+| Role (Admin/User)        |            | ConsumedUtc            |
+| EncryptedInstapaper...   |            | ConsumedByUserId       |
+| InstapaperBlockedReason  |            +------------------------+
++--------------------------+
+          | 1                              +------------------------+
+          |                                |  AppSettings (1 row)   |
+          | *                              |------------------------|
++--------------------------+               | IsProvisioned          |
+|     FeedSubscription     |               | InstapaperClientId     |
+|--------------------------|               | EncryptedClientSecret  |
+| Id (PK)                  |               | PublicBaseUrl          |
+| UserId (FK)              |               +------------------------+
+| Title                    |
+| FeedUrl                  |
+| PollIntervalMinutes      |
+| PreferFeedContent        |
+| FallbackToUrl...         |
+| LastPolledUtc            |
+| NextPollUtc              |
+| HealthStatus             |
+| LastErrorMessage         |
++--------------------------+
           | 1
           |
           | *
-+--------------------+
-|  FeedSubscription  |
-|--------------------|
-| Id (PK)            |
-| UserId (FK)        |
-| Title              |
-| FeedUrl            |
-| PollIntervalMins   |
-| PreferFeedContent  |
-| FallbackToUrl      |
-| LastPolledUtc      |
-| NextPollUtc        |
-| HealthStatus       |
-| LastErrorMessage   |
-+--------------------+
-          | 1
-          |
-          | *
-+--------------------+
-|    FeedArticle     |
-|--------------------|
-| Id (PK)            |
-| FeedId (FK)        |
-| ItemId (Hash/GUID) |
-| ArticleUrl         |
-| Title              |
-| PublishedUtc       |
-| SyncStatus         |
-| DeliveryType       |
-| RetryCount         |
-| NextRetryUtc       |
-| ErrorMessage       |
-+--------------------+
++--------------------------+
+|       FeedArticle        |
+|--------------------------|
+| Id (PK)                  |
+| FeedSubscriptionId (FK)  |
+| ArticleDeduplicationHash |
+| ArticleUrl               |
+| Title / Summary          |
+| ContentHtml              |
+| PublishedUtc             |
+| Status                   |
+| DeliveryType             |
+| RetryCount               |
+| NextRetryUtc             |
+| LastErrorMessage         |
+| InstapaperBookmarkId     |
++--------------------------+
 ```
 
 ## Entity Classes
 
 ### ApplicationUser
+Derives from ASP.NET Core Identity's `IdentityUser<Guid>`, which supplies `Id`, `UserName`, `NormalizedUserName`, `PasswordHash`, `SecurityStamp`, `ConcurrencyStamp` and lockout fields. Passwords use Identity's default PBKDF2 hasher. `Role` is a column (not Identity role tables) and is emitted as a role claim at sign-in.
+
 ```csharp
 public enum UserRole { Admin = 1, User = 2 }
 
-public class ApplicationUser
+public class ApplicationUser : IdentityUser<Guid>
 {
-    public Guid Id { get; set; } = Guid.NewGuid();
-    public string Username { get; set; } = string.Empty;
-    public string PasswordHash { get; set; } = string.Empty;
     public UserRole Role { get; set; } = UserRole.User;
-    
-    // Encrypted via IDataProtector (Base64 ciphertext)
-    public string? EncryptedInstapaperToken { get; set; }
-    public string? EncryptedInstapaperTokenSecret { get; set; }
-    
+
+    // Instapaper API v2 connection (OAuth 2.0 bearer token; tokens do not expire)
+    public string? EncryptedInstapaperAccessToken { get; set; } // IDataProtector ciphertext
+    public long? InstapaperUserId { get; set; }                 // from /oauth2/token response; null for pasted tokens
+    public string? InstapaperUsername { get; set; }             // display only
+    public DateTime? InstapaperConnectedUtc { get; set; }
+
+    // Set when Instapaper returns 401/402/403: all pushes for this user are paused.
+    public string? InstapaperBlockedReason { get; set; }        // e.g. "HTTP 401: <message>"
+    public DateTime? InstapaperBlockedUtc { get; set; }
+
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
 
     public ICollection<FeedSubscription> Feeds { get; set; } = new List<FeedSubscription>();
@@ -78,7 +86,7 @@ public class ApplicationUser
 public class InviteToken
 {
     public Guid Id { get; set; } = Guid.NewGuid();
-    public string TokenHash { get; set; } = string.Empty; // SHA256 of plain token string
+    public string TokenHash { get; set; } = string.Empty; // SHA256 (hex) of plain token string; plain token never stored
     public Guid CreatedByUserId { get; set; }
     public ApplicationUser CreatedByUser { get; set; } = null!;
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
@@ -94,8 +102,15 @@ public class AppSettings
 {
     public int Id { get; set; } = 1; // Singleton row
     public bool IsProvisioned { get; set; } = false;
-    public string EncryptedConsumerKey { get; set; } = string.Empty;
-    public string EncryptedConsumerSecret { get; set; } = string.Empty;
+
+    // Instapaper OAuth 2.0 application credentials (Client ID == former v1 Consumer Key).
+    // Optional: without them only the pasted-token connection method is available.
+    public string? InstapaperClientId { get; set; }
+    public string? EncryptedInstapaperClientSecret { get; set; }
+
+    // Externally reachable base URL, e.g. "https://rss.example.com". Used to build the OAuth redirect_uri.
+    public string? PublicBaseUrl { get; set; }
+
     public DateTime UpdatedUtc { get; set; } = DateTime.UtcNow;
 }
 ```
@@ -109,18 +124,19 @@ public class FeedSubscription
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid UserId { get; set; }
     public ApplicationUser User { get; set; } = null!;
-    
+
     public string Title { get; set; } = string.Empty;
-    public string FeedUrl { get; set; } = string.Empty; // Private RSS URL
-    
-    public int PollIntervalMinutes { get; set; } = 60;
+    public string FeedUrl { get; set; } = string.Empty; // Private RSS URL; never exposed to other users
+
+    public int PollIntervalMinutes { get; set; } = 60;  // allowed range 15..1440
     public bool PreferFeedContent { get; set; } = false;
     public bool FallbackToUrlIfContentMissing { get; set; } = true;
-    
+
+    public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
     public DateTime? LastPolledUtc { get; set; }
     public DateTime NextPollUtc { get; set; } = DateTime.UtcNow;
-    
-    public FeedHealthStatus HealthStatus { get; set; } = FeedHealthStatus.Healthy;
+
+    public FeedHealthStatus HealthStatus { get; set; } = FeedHealthStatus.Healthy; // derived, see 01 §4
     public string? LastErrorMessage { get; set; }
     public int ConsecutiveFailureCount { get; set; } = 0;
 
@@ -138,18 +154,38 @@ public class FeedArticle
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid FeedSubscriptionId { get; set; }
     public FeedSubscription FeedSubscription { get; set; } = null!;
-    
-    public string ArticleDeduplicationHash { get; set; } = string.Empty; // SHA256(FeedId + Guid/Url)
-    public string ArticleUrl { get; set; } = string.Empty;
+
+    public string ArticleDeduplicationHash { get; set; } = string.Empty; // SHA256(FeedId + (guid ?? link ?? title + published))
+    public string ArticleUrl { get; set; } = string.Empty;               // empty when the item has no link (pushed via private_source)
     public string Title { get; set; } = string.Empty;
+    public string? Summary { get; set; }      // plain text, sent as Instapaper `description`
+    public string? ContentHtml { get; set; }  // full HTML captured at ingest so retries need no re-fetch; cleared when Pushed
     public DateTime PublishedUtc { get; set; }
-    
+
     public SyncStatus Status { get; set; } = SyncStatus.Pending;
     public DeliveryMethod DeliveryType { get; set; } = DeliveryMethod.None;
-    
-    public int RetryCount { get; set; } = 0;
+
+    public int RetryCount { get; set; } = 0;  // 0..3, see 01 §4
     public DateTime? NextRetryUtc { get; set; }
     public string? LastErrorMessage { get; set; }
+
+    public long? InstapaperBookmarkId { get; set; } // bookmark id returned by Instapaper on success
+    public DateTime? PushedUtc { get; set; }
     public DateTime ProcessedUtc { get; set; } = DateTime.UtcNow;
 }
 ```
+
+## EF Core Configuration
+
+- **Context:** `AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid>, Guid>`.
+- **Connection:** `Data Source={DataDirectory}/app.db`; `PRAGMA journal_mode=WAL;` and `PRAGMA busy_timeout=5000;` executed on connection open. Migrations are applied at startup.
+- **Enums:** stored as strings (`HasConversion<string>()`).
+- **DateTime:** all values are UTC; a value converter sets `DateTimeKind.Utc` on read.
+- **Indexes:**
+  - `FeedArticle (FeedSubscriptionId, ArticleDeduplicationHash)`: unique.
+  - `FeedArticle (Status, NextRetryUtc)`: retry sweep.
+  - `FeedSubscription (NextPollUtc)`: poll sweep.
+  - `FeedSubscription (UserId)`.
+  - `InviteToken (TokenHash)`: unique.
+- **Delete behaviour:** `ApplicationUser → FeedSubscription → FeedArticle` cascade. `InviteToken.CreatedByUserId` restrict.
+- **Tenancy:** every feed/article query filters by the authenticated user's id; access to another user's feed returns `404`.

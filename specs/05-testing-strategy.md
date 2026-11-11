@@ -2,7 +2,7 @@
 
 ## 1. Test Architecture & Standards
 - **Test Framework:** xUnit 2.x
-- **Assertion Library:** FluentAssertions
+- **Assertion Library:** FluentAssertions 7.x (pinned below 8.0; v8+ requires a commercial licence)
 - **Mocking:** NSubstitute
 - **Database Fixtures:** `Microsoft.Data.Sqlite` in-memory with shared connections
 - **Coverage Goal:** >= 85% on domain services, parsing logic, retry algorithms, and encryption.
@@ -27,10 +27,40 @@
 ### Module C: Exponential Backoff & Retry Logic
 - **Class:** `IngestionRetryPolicyTests`
 - **Scenarios:**
-  1. `CalculateNextRetryUtc_ComputesExponentialInterval`: Verifies retry delays (Attempt 1 = 15m, Attempt 2 = 60m, Attempt 3 = 240m).
-  2. `HandleFailure_ExceedingMaxRetries_TransitionsArticleToPermanentFailedState`: Confirms that after 3 failed attempts, status transitions to `Failed`, nullifies `NextRetryUtc`, and logs error message.
+  1. `CalculateNextRetryUtc_ComputesExponentialInterval`: Verifies retry delays after failure 1 = 15m, failure 2 = 60m, failure 3 = 240m, each within ±10% jitter (jitter source injected for determinism).
+  2. `HandleFailure_ExceedingMaxRetries_TransitionsArticleToPermanentFailedState`: Confirms that a transient failure on the 4th attempt (initial push + 3 retries, `RetryCount == 3`) transitions status to `Failed`, nullifies `NextRetryUtc`, and records the error message.
+  3. `HandleFailure_ArticleRejected_FailsImmediatelyWithoutRetry`: `400` → `Failed` with `RetryCount` unchanged.
+  4. `HandleFailure_AccountBlocked_KeepsArticlePendingAndBlocksUser`: `401`/`402`/`403` → article stays `Pending`, retry count not consumed, user `InstapaperBlockedReason` set.
+  5. `HandleFailure_UrlOnly400WithContentAvailable_RetriesOnceWithContent`: URL-only `400` with `ContentHtml` present → one immediate re-push as `DirectContent`.
 
 ### Module D: Secret Encryption & Protection
 - **Class:** `TokenEncryptionServiceTests`
 - **Scenarios:**
-  1. `ProtectAndUnprotect_WithPersistedDataProtection_PreservesExactSecrets`: Validates round-trip encryption/decryption of OAuth tokens and secrets using `IDataProtector`.
+  1. `ProtectAndUnprotect_WithPersistedDataProtection_PreservesExactSecrets`: Validates round-trip encryption/decryption of access tokens and the client secret using `IDataProtector`.
+
+### Module E: Instapaper API Client
+- **Class:** `InstapaperClientTests` (fake `HttpMessageHandler`)
+- **Scenarios:**
+  1. `SaveBookmark_SendsBearerTokenAndJsonPayload`: Asserts `Authorization: Bearer`, `Content-Type: application/json`, and field mapping (`url`, `title`, `description`, `content` only for direct content).
+  2. `SaveBookmark_NoLinkWithContent_SendsPrivateSourceInsteadOfUrl`.
+  3. `SaveBookmark_Success_ReturnsBookmarkId`.
+  4. `SaveBookmark_ErrorStatus_MapsToCategory`: Theory over `400/404 → ArticleRejected`, `401/402/403 → AccountBlocked`, `429/500/503 → Transient`, timeout → `Transient`; error envelope `message` captured, never used for branching.
+  5. `SaveBookmark_429WithRetryAfter_ExposesRetryAfter`.
+
+### Module F: Instapaper OAuth Connection
+- **Class:** `InstapaperOAuthServiceTests`
+- **Scenarios:**
+  1. `BuildAuthorizeUrl_UsesConfiguredPublicBaseUrlForRedirectUri`.
+  2. `HandleCallback_StateMismatchOrDifferentUser_Rejects`.
+  3. `HandleCallback_ValidCode_ExchangesFormEncodedAndStoresEncryptedToken`: Asserts form fields `client_id`, `client_secret`, `redirect_uri`, `code`; stores `user.id`/`user.username`; clears blocked state.
+  4. `HandleCallback_TokenEndpointError_ReturnsReasonCode`: `invalid_grant` / `invalid_client` / `unauthorized_client`; `error=access_denied` callback.
+
+### Module G: API Integration (WebApplicationFactory + in-memory SQLite)
+- **Class:** `ApiIntegrationTests`
+- **Scenarios:**
+  1. `Unprovisioned_ApiRoutesReturn428_ExceptBootstrapAndHealthz`.
+  2. `Bootstrap_SecondCall_Returns403`.
+  3. `RegisterWithToken_ExpiredOrConsumedToken_Returns400`.
+  4. `Feeds_OtherUsersFeed_Returns404OnAllRoutes`: Tenancy isolation across GET/PUT/DELETE/articles/sync.
+  5. `MutatingRequest_WithoutXsrfHeader_IsRejected`.
+  6. `AdminRoutes_NonAdmin_Returns403`.

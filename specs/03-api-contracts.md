@@ -1,20 +1,36 @@
 # 03 - API & Service Contracts Specification
 
-All endpoints are hosted by the ASP.NET Core backend. Authentication is enforced via session cookie unless marked `[Anonymous]`. State-mutating routes validate anti-forgery tokens (`X-XSRF-TOKEN`).
+All endpoints are hosted by the ASP.NET Core backend. Authentication is enforced via session cookie unless marked `[Anonymous]`. State-mutating routes validate anti-forgery tokens (`X-XSRF-TOKEN`, issued via the `XSRF-TOKEN` cookie).
+
+General conventions:
+- JSON uses camelCase; enums are serialized as strings.
+- Validation failures return `400` with an RFC 7807 `ValidationProblemDetails` body.
+- While unprovisioned, every route except `/api/bootstrap/*` and `/healthz` returns `428`.
+- Feed/article routes for a feed the caller does not own return `404`.
 
 ## 1. System & Authentication Endpoints
 
+### `GET /healthz` [Anonymous]
+Liveness check (database reachable). Response: `200 OK` with `Healthy`.
+
+### `GET /api/bootstrap/status` [Anonymous]
+```json
+// Response: 200 OK
+{ "isProvisioned": false }
+```
+
 ### `POST /api/bootstrap` [Anonymous]
-Provisions the initial instance. Active only when `AppSettings.IsProvisioned == false`.
+Provisions the initial instance. Active only when `AppSettings.IsProvisioned == false`. Instapaper and public URL fields are optional.
 ```json
 // Request
 {
   "adminUsername": "admin",
   "adminPassword": "SuperSecretPassword123!",
-  "instapaperConsumerKey": "key_xyz",
-  "instapaperConsumerSecret": "secret_abc"
+  "instapaperClientId": "client_xyz",        // optional
+  "instapaperClientSecret": "secret_abc",    // optional (required if clientId is set)
+  "publicBaseUrl": "https://rss.example.com" // optional
 }
-// Response: 200 OK or 403 Forbidden (if already provisioned)
+// Response: 200 OK (admin signed in, Set-Cookie) | 400 Bad Request | 403 Forbidden (if already provisioned)
 ```
 
 ### `POST /api/auth/login` [Anonymous]
@@ -37,7 +53,10 @@ Clears authentication cookie. Response: `200 OK`.
   "userId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
   "username": "dan",
   "role": "Admin",
-  "hasInstapaperCredentials": true
+  "hasInstapaperCredentials": true,
+  "instapaperUsername": "reader@example.com", // null for pasted tokens / not connected
+  "instapaperBlockedReason": null,            // e.g. "HTTP 401: Invalid token"
+  "instapaperOAuthAvailable": true            // Client ID/Secret + PublicBaseUrl configured
 }
 ```
 
@@ -49,7 +68,7 @@ Clears authentication cookie. Response: `200 OK`.
 ```json
 // Request
 {
-  "expiresInDays": 7
+  "expiresInDays": 7   // 1..30
 }
 // Response: 201 Created
 {
@@ -60,6 +79,7 @@ Clears authentication cookie. Response: `200 OK`.
 ```
 
 ### `POST /api/auth/register-with-token` [Anonymous]
+Consumes the invite (single use) and signs the new user in.
 ```json
 // Request
 {
@@ -67,22 +87,85 @@ Clears authentication cookie. Response: `200 OK`.
   "username": "newuser",
   "password": "Password987!"
 }
-// Response: 201 Created | 400 Bad Request
+// Response: 201 Created (Set-Cookie) | 400 Bad Request (invalid/expired/consumed token, username taken, weak password)
 ```
 
-### `PUT /api/user/credentials` [Authorize]
+### `PUT /api/user/password` [Authorize]
 ```json
 // Request
-{
-  "instapaperToken": "user_oauth_token",
-  "instapaperTokenSecret": "user_oauth_secret"
-}
+{ "currentPassword": "old", "newPassword": "new" }
+// Response: 200 OK | 400 Bad Request
+```
+
+### `GET /api/admin/users` [Authorize(Roles = "Admin")]
+Never includes feed URLs or titles (tenancy isolation).
+```json
 // Response: 200 OK
+[
+  {
+    "userId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+    "username": "dan",
+    "role": "Admin",
+    "createdUtc": "2026-11-11T12:00:00Z",
+    "hasInstapaperCredentials": true,
+    "feedCount": 4
+  }
+]
+```
+
+### `GET /api/admin/settings` [Authorize(Roles = "Admin")]
+```json
+// Response: 200 OK (secret is never returned)
+{
+  "instapaperClientId": "client_xyz",
+  "hasInstapaperClientSecret": true,
+  "publicBaseUrl": "https://rss.example.com",
+  "oauthRedirectUri": "https://rss.example.com/api/instapaper/callback" // to register in the Instapaper dashboard
+}
+```
+
+### `PUT /api/admin/settings` [Authorize(Roles = "Admin")]
+```json
+// Request: null / omitted instapaperClientSecret keeps the existing secret
+{
+  "instapaperClientId": "client_xyz",
+  "instapaperClientSecret": "new_secret",
+  "publicBaseUrl": "https://rss.example.com"
+}
+// Response: 200 OK | 400 Bad Request
 ```
 
 ---
 
-## 3. Feed Management Endpoints
+## 3. Instapaper Connection Endpoints
+
+See `01-architecture-srs.md` §5 for the full flow.
+
+### `GET /api/instapaper/connect` [Authorize]
+Browser navigation (not XHR). Sets the data-protected `state` cookie and responds `302` to `https://www.instapaper.com/oauth2/authorize`. Returns `302 /settings?instapaper=error&reason=not_configured` if OAuth is not configured.
+
+### `GET /api/instapaper/callback` [Authorize]
+Query: `code`, `state` (or `error`, `error_description`, `state`). Validates state, exchanges the code server-side, stores the encrypted token. Responds `302` to `/settings?instapaper=connected` or `/settings?instapaper=error&reason=<code>`.
+
+### `PUT /api/user/credentials` [Authorize]
+Stores a pasted access token (encrypted) and clears any blocked state.
+```json
+// Request
+{
+  "accessToken": "aabbccdd11223344"
+}
+// Response: 200 OK | 400 Bad Request (empty)
+```
+
+### `DELETE /api/user/credentials` [Authorize]
+Removes the stored token and Instapaper identity. Response: `204 No Content`.
+
+### `POST /api/user/credentials/resume` [Authorize]
+Clears `InstapaperBlockedReason` so pushes resume (e.g. after a `402` quota reset). Response: `200 OK`.
+
+---
+
+## 4. Feed Management Endpoints
 
 ### `POST /api/feeds/inspect` [Authorize]
 Inspects an RSS URL in real time prior to creation.
@@ -103,6 +186,7 @@ Inspects an RSS URL in real time prior to creation.
   "itemsMissingContentCount": 18,
   "warning": "This feed does not provide full HTML content in <content:encoded> nodes. Articles will be ingested as summaries unless URL fallback is enabled."
 }
+// 422 Unprocessable Entity if the URL can't be fetched or parsed: { "error": "…" }
 ```
 
 ### `POST /api/feeds` [Authorize]
@@ -117,10 +201,11 @@ Inspects an RSS URL in real time prior to creation.
   "backfillValue": 3,
   "backfillUnit": "Months"
 }
-// Response: 201 Created
+// Response: 201 Created (Location: /api/feeds/{id}, body: FeedSummaryDto as in GET /api/feeds)
 ```
 
 ### `GET /api/feeds` [Authorize]
+Returns only the caller's feeds.
 ```json
 // Response: 200 OK
 [
@@ -134,15 +219,36 @@ Inspects an RSS URL in real time prior to creation.
     "healthStatus": "Warning",
     "lastErrorMessage": "Article push failed (HTTP 429). Retrying in 15 minutes.",
     "lastPolledUtc": "2026-11-11T15:30:00Z",
+    "nextPollUtc": "2026-11-11T17:30:00Z",
     "totalArticlesTracked": 18,
+    "pushedArticlesCount": 17,
     "failedArticlesCount": 1
   }
 ]
 ```
 
+### `GET /api/feeds/{id}` [Authorize]
+Response: `200 OK` with a single `FeedSummaryDto` (same shape as a `GET /api/feeds` element) | `404`.
+
+### `PUT /api/feeds/{id}` [Authorize]
+Feed URL and backfill are immutable after creation.
+```json
+// Request
+{
+  "title": "Renamed Feed",
+  "pollIntervalMinutes": 60,
+  "preferFeedContent": false,
+  "fallbackToUrlIfContentMissing": true
+}
+// Response: 200 OK (FeedSummaryDto) | 400 | 404
+```
+
+### `DELETE /api/feeds/{id}` [Authorize]
+Deletes the feed and its tracked articles (bookmarks already in Instapaper are untouched). Response: `204 No Content` | `404`.
+
 ### `GET /api/feeds/{id}/articles` [Authorize]
 ```json
-// Query: ?page=1&pageSize=20&statusFilter=Failed
+// Query: ?page=1&pageSize=20&statusFilter=Failed   (pageSize max 100; statusFilter optional)
 // Response: 200 OK
 {
   "items": [
@@ -154,6 +260,7 @@ Inspects an RSS URL in real time prior to creation.
       "status": "Failed",
       "deliveryType": "UrlScrapeFallback",
       "retryCount": 3,
+      "nextRetryUtc": null,
       "lastErrorMessage": "Instapaper API Rate limit exceeded (HTTP 429)"
     }
   ],
@@ -164,11 +271,13 @@ Inspects an RSS URL in real time prior to creation.
 ```
 
 ### `POST /api/feeds/{feedId}/articles/{articleId}/sync` [Authorize]
-Triggers an immediate manual sync for a specific article.
+Triggers an immediate manual sync for a specific article (any status). Always `200 OK` when the push was attempted; the body reports the outcome.
 ```json
 // Response: 200 OK
 {
-  "status": "Pushed",
-  "syncedAtUtc": "2026-11-11T16:15:00Z"
+  "status": "Pushed",                      // or "Pending" (transient failure, retry scheduled) / "Failed"
+  "syncedAtUtc": "2026-11-11T16:15:00Z",   // null unless Pushed
+  "lastErrorMessage": null
 }
+// 409 Conflict if the user has no Instapaper credentials or pushes are blocked: { "error": "…" }
 ```

@@ -4,12 +4,12 @@
 
 | Route | Authorization | Purpose / Description |
 |---|---|---|
-| `/setup` | Anonymous (Unprovisioned only) | First-run setup wizard: Seeds admin user and global Instapaper API consumer keys. |
+| `/setup` | Anonymous (Unprovisioned only) | First-run setup wizard: Seeds admin user and (optionally) global Instapaper OAuth Client ID/Secret and Public Base URL. |
 | `/login` | Anonymous | Cookie authentication form. |
 | `/register` | Anonymous | Invite token acceptance and user account registration. |
 | `/` | Authorize | High-level feed dashboard showing cards with health status, statistics, and sync schedules. |
-| `/settings` | Authorize | Personal settings: Instapaper user token configuration, password change. |
-| `/admin` | Authorize (Admin only) | Invite generation, user list, and global application configuration updates. |
+| `/settings` | Authorize | Personal settings: Instapaper connection (OAuth connect or pasted token), password change. |
+| `/admin` | Authorize (Admin only) | Invite generation, user list, and global application configuration (Instapaper Client ID/Secret, Public Base URL). |
 | `/feeds/{id}` | Authorize | Feed drill-down: Per-article status table, error messages, and manual sync action. |
 
 ---
@@ -17,13 +17,20 @@
 ## 2. Component Design & Interactivity
 
 ### First-Run Setup Wizard (`/setup`)
-- Redirects automatically to `/` if instance is already provisioned.
+- Redirects automatically to `/` if instance is already provisioned (`GET /api/bootstrap/status`).
 - Form inputs:
   - Admin Username
-  - Admin Password (masked)
-  - Instapaper Consumer Key
-  - Instapaper Consumer Secret
+  - Admin Password + confirmation (masked)
+  - *Optional section "Instapaper OAuth app"* (collapsed, with a note that it can be configured later in `/admin`):
+    - Instapaper Client ID
+    - Instapaper Client Secret (masked)
+    - Public Base URL (pre-filled from the browser's current origin), with the resulting redirect URI shown for registration in the Instapaper developer dashboard.
 - On completion, seeds SQLite, clears setup state, signs in admin, and redirects to dashboard.
+
+### App-wide Client Behaviour
+- `AuthenticationStateProvider` backed by `GET /api/auth/me`; route guards redirect unauthenticated users to `/login?returnUrl=…`, non-admins away from `/admin`, and everything to `/setup` while unprovisioned.
+- A `DelegatingHandler` copies the `XSRF-TOKEN` cookie into the `X-XSRF-TOKEN` header for mutating requests and redirects to `/login` on `401`.
+- If the user has no Instapaper credentials or pushes are blocked, a persistent banner on every page links to `/settings`.
 
 ### Main Feed Dashboard (`/`)
 - Shows user's active feeds with masked URLs for privacy.
@@ -55,3 +62,21 @@
   - Status badge (`Pushed`, `Pending`, `Retrying (x/3)`, `Failed`)
   - Error tooltip for failed/retrying articles
   - "Manual Sync" button for on-demand retry of specific items.
+- Status filter (All / Pending / Pushed / Failed / Skipped) and pagination.
+- `Retrying (x/3)` is shown for `Pending` articles with `RetryCount > 0`, along with the next retry time.
+- Feed actions: edit (title, poll interval, content mode, fallback) and delete (with confirmation).
+
+### Personal Settings (`/settings`)
+- **Instapaper connection card**:
+  - *Connected*: shows the Instapaper username (or "Connected with access token"), connected date, and a **Disconnect** button.
+  - *Blocked*: red alert with the reason (e.g. "HTTP 401: token revoked") and guidance: reconnect for `401`/`403`, **Resume** button for `402` (quota) once resolved.
+  - *Not connected*:
+    - **Connect Instapaper** button (full-page navigation to `/api/instapaper/connect`), shown only when `instapaperOAuthAvailable` is true. Note shown: "Only works for accounts allowed by this Instapaper app (Owner Only apps: the app owner only)."
+    - **Paste an access token** field (masked) with a short how-to (Instapaper developer dashboard → Applications → Generate access token).
+  - Handles `?instapaper=connected` / `?instapaper=error&reason=…` query parameters with a success/error toast.
+- **Change password** form (current, new, confirm).
+
+### Admin (`/admin`)
+- **Invites**: expiry selector (1–30 days), generate button, one-time display of the full invite URL with copy button.
+- **Users**: table of username, role, created date, Instapaper connected (yes/no), feed count. No feed details.
+- **Instapaper OAuth app**: Client ID, Client Secret (write-only; shows "configured"), Public Base URL, and the read-only redirect URI to register with Instapaper.
