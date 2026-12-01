@@ -6,6 +6,12 @@
 # dotenv files
 .env
 
+# Runtime state: SQLite database + DataProtection key ring (local dev data dir and docker volume)
+/src/Server/data/
+/data/
+# Created by `dotnet ef` when it touches the design-time database
+design-time.db*
+
 # User-specific files
 *.rsuser
 *.suo
