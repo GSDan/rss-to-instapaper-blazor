@@ -1,5 +1,9 @@
 using System.Net;
 using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using RssToInstapaper.Server.Persistence;
+using RssToInstapaper.Server.Security;
 using RssToInstapaper.Server.Tests.Infrastructure;
 
 namespace RssToInstapaper.Server.Tests;
@@ -55,6 +59,24 @@ public sealed class HostSmokeTests : IClassFixture<TestWebApplicationFactory>
         var response = await client.GetAsync("/" + match.Groups["src"].Value);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Startup_AppliesMigrations()
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        (await db.Database.GetPendingMigrationsAsync()).Should().BeEmpty();
+        (await db.Database.GetAppliedMigrationsAsync()).Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public void Startup_RegistersTokenEncryption()
+    {
+        var service = _factory.Services.GetRequiredService<ITokenEncryptionService>();
+
+        service.Unprotect(service.Protect("secret")).Should().Be("secret");
     }
 
     [Fact]

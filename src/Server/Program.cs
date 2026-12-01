@@ -1,11 +1,17 @@
 using RssToInstapaper.Server.Configuration;
+using RssToInstapaper.Server.Persistence;
+using RssToInstapaper.Server.Security;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddStorage(builder.Configuration, builder.Environment);
+var storage = builder.Services.AddStorage(builder.Configuration, builder.Environment);
+builder.Services.AddPersistence(storage);
+builder.Services.AddSecretEncryption(storage);
 builder.Services.AddHealthChecks();
 
 var app = builder.Build();
+
+await app.Services.MigrateDatabaseAsync();
 
 if (app.Environment.IsDevelopment())
 {
@@ -22,6 +28,6 @@ app.Map("/api/{**path}", () => Results.NotFound());
 
 app.MapFallbackToFile("index.html");
 
-app.Run();
+await app.RunAsync();
 
 public partial class Program;
