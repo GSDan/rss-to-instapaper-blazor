@@ -1,0 +1,26 @@
+@inject ApiAuthenticationStateProvider Auth
+@implements IDisposable
+
+@* Persistent notice (specs/04 "App-wide Client Behaviour"): nothing is pushed until Instapaper is connected and unblocked. *@
+@if (Auth.CurrentUser is { } me && (!me.HasInstapaperCredentials || me.InstapaperBlockedReason is not null))
+{
+    <div class="alert @(me.HasInstapaperCredentials ? "alert-danger" : "alert-warning") mb-3" role="status">
+        @if (me.HasInstapaperCredentials)
+        {
+            <span>Instapaper pushes are paused (@me.InstapaperBlockedReason).</span>
+        }
+        else
+        {
+            <span>Instapaper isn't connected, so articles can't be saved yet.</span>
+        }
+        <a href="settings" class="alert-link ms-1">Open settings</a>
+    </div>
+}
+
+@code {
+    protected override void OnInitialized() => Auth.AuthenticationStateChanged += OnAuthChanged;
+
+    private void OnAuthChanged(Task<AuthenticationState> _) => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Auth.AuthenticationStateChanged -= OnAuthChanged;
+}

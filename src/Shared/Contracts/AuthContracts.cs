@@ -21,6 +21,9 @@ public sealed record MeResponse
     /// <summary>Null for pasted tokens or when not connected.</summary>
     public string? InstapaperUsername { get; init; }
 
+    /// <summary>When the current token was saved; null when not connected.</summary>
+    public DateTime? InstapaperConnectedUtc { get; init; }
+
     /// <summary>Set when Instapaper rejected the account (401/402/403) and pushes are paused, e.g. "HTTP 401: Invalid token".</summary>
     public string? InstapaperBlockedReason { get; init; }
 

@@ -31,6 +31,15 @@ public sealed record ChangePasswordRequest
     public string NewPassword { get; init; } = string.Empty;
 }
 
+/// <summary><c>PUT /api/user/credentials</c> request: a pasted Instapaper access token (specs/03-api-contracts.md §3).</summary>
+public sealed record SaveInstapaperTokenRequest
+{
+    /// <summary>Generous upper bound; real tokens are far shorter. Stops absurd payloads reaching the encryptor.</summary>
+    public const int MaxLength = 2048;
+
+    public string AccessToken { get; init; } = string.Empty;
+}
+
 /// <summary>Builds and reads invite links. Shared so the server's URL and the client's parser can't drift.</summary>
 public static class InviteLinks
 {

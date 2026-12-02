@@ -55,6 +55,15 @@
   3. `HandleCallback_ValidCode_ExchangesFormEncodedAndStoresEncryptedToken`: Asserts form fields `client_id`, `client_secret`, `redirect_uri`, `code`; stores `user.id`/`user.username`; clears blocked state.
   4. `HandleCallback_TokenEndpointError_ReturnsReasonCode`: `invalid_grant` / `invalid_client` / `unauthorized_client`; `error=access_denied` callback.
 
+### Module F2: Instapaper Account Verification & Connection Endpoints
+- **Class:** `InstapaperAccountClientTests`: sends `GET /api/2/me` with the Bearer token and reads `id`/`username`/`premium`; the outcome depends on the status only (`200` valid, `401`/`403` rejected, `402`/`429`/`5xx`/`404` unavailable, with a misleading error message ignored); an unreadable `200` body is still valid; network failure is reported, not thrown.
+- **Class:** `InstapaperOAuthClientTests`: form-encoded request to `/oauth2/token`, nested/flat user parsing, provider errors mapped to the fixed reason set, configurable base URL, authorize-URL escaping.
+- **Class:** `InstapaperConnectionTests` (WebApplicationFactory, Instapaper faked):
+  1. Saving a token verifies it first, stores it encrypted with the account id/username, and clears blocked state; rejected tokens give `400` and keep any existing connection; an unreachable Instapaper gives `502` and saves nothing; malformed tokens never reach Instapaper.
+  2. Disconnect and resume; they only touch the caller's own account; anonymous gets `401`.
+  3. Connect redirects with a protected, HttpOnly `Lax` state cookie (or `not_configured`); the callback stores the encrypted token, and rejects wrong, replayed and other-user state without exchanging; provider errors map to fixed reasons.
+- **Class:** `InstapaperFormsTests` (client): the token form model and the callback message mapping (no URL text is echoed).
+
 ### Module G: API Integration (WebApplicationFactory + in-memory SQLite)
 - **Class:** `ApiIntegrationTests`
 - **Scenarios:**

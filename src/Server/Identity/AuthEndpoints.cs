@@ -96,6 +96,7 @@ public static class AuthEndpoints
             Role = user.Role.ToString(),
             HasInstapaperCredentials = user.EncryptedInstapaperAccessToken is not null,
             InstapaperUsername = user.InstapaperUsername,
+            InstapaperConnectedUtc = user.InstapaperConnectedUtc,
             InstapaperBlockedReason = user.InstapaperBlockedReason,
             InstapaperOAuthAvailable = settings is
             {

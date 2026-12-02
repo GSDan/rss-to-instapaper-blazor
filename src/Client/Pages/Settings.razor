@@ -3,12 +3,95 @@
 @using RssToInstapaper.Client.Forms
 @using RssToInstapaper.Client.Http
 @inject HttpClient Http
+@inject ApiAuthenticationStateProvider Auth
 
 <PageTitle>Settings - RSS to Instapaper</PageTitle>
 
 <h1 class="h3 mb-4">Settings</h1>
 
-@* The Instapaper connection card (specs/04 "Personal Settings") arrives with the Instapaper connection step. *@
+<section class="card mb-4" style="max-width: 32rem" aria-labelledby="instapaper-heading">
+    <div class="card-body">
+        <h2 id="instapaper-heading" class="h5 card-title">Instapaper connection</h2>
+
+        @if (_callbackMessage is not null)
+        {
+            <div class="alert @(Outcome == "connected" ? "alert-success" : "alert-danger")" role="status">@_callbackMessage</div>
+        }
+        @foreach (var error in _connectionErrors)
+        {
+            <div class="alert alert-danger" role="alert">@error</div>
+        }
+
+        @if (Me is null)
+        {
+            <p class="text-muted">Loading…</p>
+        }
+        else if (Me.HasInstapaperCredentials)
+        {
+            @if (Me.InstapaperBlockedReason is not null)
+            {
+                <div class="alert alert-danger" role="alert">
+                    <strong>Pushes are paused.</strong> Instapaper reported: @Me.InstapaperBlockedReason
+                    <p class="mb-0 mt-2 small">
+                        For HTTP 401/403, reconnect or paste a new token below. For HTTP 402 (quota), press
+                        <em>Resume</em> once your Instapaper limit has reset.
+                    </p>
+                </div>
+            }
+            <p>
+                @if (Me.InstapaperUsername is { } name)
+                {
+                    <span>Connected as <strong>@name</strong>.</span>
+                }
+                else
+                {
+                    <span>Connected with an access token.</span>
+                }
+                @if (Me.InstapaperConnectedUtc is { } connected)
+                {
+                    <span class="text-muted small d-block">Since @connected.ToLocalTime().ToString("d", System.Globalization.CultureInfo.CurrentCulture)</span>
+                }
+            </p>
+            <div class="d-flex gap-2">
+                @if (Me.InstapaperBlockedReason is not null)
+                {
+                    <button type="button" class="btn btn-primary" @onclick="ResumeAsync" disabled="@_busy">Resume</button>
+                }
+                <button type="button" class="btn btn-outline-danger" @onclick="DisconnectAsync" disabled="@_busy">Disconnect</button>
+            </div>
+        }
+        else
+        {
+            @if (Me.InstapaperOAuthAvailable)
+            {
+                @* Full-page navigation: the server redirects on to Instapaper. *@
+                <a class="btn btn-primary" href="api/instapaper/connect">Connect Instapaper</a>
+                <p class="text-muted small mt-2">
+                    Only works for accounts allowed by this Instapaper app (Owner Only apps: the app owner only).
+                </p>
+                <hr />
+            }
+
+            <EditForm EditContext="_tokenContext" OnValidSubmit="SaveTokenAsync">
+                <DataAnnotationsValidator />
+                <fieldset disabled="@_busy">
+                    <div class="mb-2">
+                        <label for="access-token" class="form-label">Paste an access token</label>
+                        <InputText id="access-token" type="password" class="form-control" autocomplete="off"
+                                   @bind-Value="_tokenModel.AccessToken" />
+                        <ValidationMessage For="() => _tokenModel.AccessToken" />
+                        <div class="form-text">
+                            In the Instapaper developer dashboard open Applications, pick your app, then choose
+                            <em>Generate access token</em>.
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-primary">@(_busy ? "Saving…" : "Save token")</button>
+                </fieldset>
+            </EditForm>
+        }
+    </div>
+</section>
+
 
 <section class="card" style="max-width: 32rem" aria-labelledby="change-password-heading">
     <div class="card-body">
@@ -53,6 +136,18 @@
 </section>
 
 @code {
+    // Set by the OAuth callback redirect: /settings?instapaper=connected | error&reason=…
+    [SupplyParameterFromQuery(Name = "instapaper")] public string? Outcome { get; set; }
+    [SupplyParameterFromQuery(Name = "reason")] public string? Reason { get; set; }
+
+    private MeResponse? Me => Auth.CurrentUser;
+    private string? _callbackMessage;
+    private readonly List<string> _connectionErrors = [];
+    private AccessTokenModel _tokenModel = new();
+    private EditContext _tokenContext = default!;
+    private ServerValidation _tokenServerValidation = default!;
+    private bool _busy;
+
     private ChangePasswordModel _model = new();
     private EditContext _editContext = default!;
     private ServerValidation _serverValidation = default!;
@@ -60,7 +155,79 @@
     private bool _submitting;
     private bool _saved;
 
-    protected override void OnInitialized() => ResetForm();
+    protected override void OnInitialized()
+    {
+        ResetForm();
+        ResetTokenForm();
+    }
+
+    protected override void OnParametersSet() => _callbackMessage = InstapaperCallbackMessages.For(Outcome, Reason);
+
+    private void ResetTokenForm()
+    {
+        _tokenModel = new AccessTokenModel(); // don't keep the pasted token in memory once it is saved
+        _tokenContext = new EditContext(_tokenModel);
+        _tokenServerValidation = new ServerValidation(_tokenContext, AccessTokenModel.ServerFields);
+    }
+
+    private async Task SaveTokenAsync()
+    {
+        await RunConnectionActionAsync(async () =>
+        {
+            using var response = await Http.PutAsJsonAsync("api/user/credentials", _tokenModel.ToRequest());
+            if (response.IsSuccessStatusCode)
+            {
+                _callbackMessage = null;
+                ResetTokenForm();
+                return true;
+            }
+
+            _connectionErrors.AddRange(_tokenServerValidation.Apply(await ApiProblem.ReadAsync(response)));
+            return false;
+        });
+    }
+
+    private Task DisconnectAsync() => RunConnectionActionAsync(async () =>
+    {
+        using var response = await Http.DeleteAsync("api/user/credentials");
+        if (response.IsSuccessStatusCode) return true;
+        _connectionErrors.Add("Could not disconnect. Try again.");
+        return false;
+    });
+
+    private Task ResumeAsync() => RunConnectionActionAsync(async () =>
+    {
+        using var response = await Http.PostAsync("api/user/credentials/resume", content: null);
+        if (response.IsSuccessStatusCode) return true;
+        _connectionErrors.Add("Could not resume. Try again.");
+        return false;
+    });
+
+    /// <summary>
+    /// Runs a connection change. Only after a successful one is <c>/me</c> refreshed (so the card and banner reflect it):
+    /// a refresh swaps the auth state, which makes the route view remount this page and would wipe the error just shown.
+    /// </summary>
+    private async Task RunConnectionActionAsync(Func<Task<bool>> action)
+    {
+        _busy = true;
+        _connectionErrors.Clear();
+        _callbackMessage = null;
+        try
+        {
+            if (await action())
+            {
+                await Auth.Refresh();
+            }
+        }
+        catch (HttpRequestException)
+        {
+            _connectionErrors.Add("Could not reach the server. Try again.");
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
 
     private void ResetForm()
     {

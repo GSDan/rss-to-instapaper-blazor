@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using RssToInstapaper.Server.Configuration;
 using RssToInstapaper.Server.Identity;
+using RssToInstapaper.Server.Instapaper;
 using RssToInstapaper.Server.Persistence;
 using RssToInstapaper.Server.Provisioning;
 using RssToInstapaper.Server.Security;
@@ -14,6 +15,7 @@ builder.Services.AddSecretEncryption(storage);
 builder.Services.AddReverseProxySupport(builder.Configuration);
 builder.Services.AddAppIdentity();
 builder.Services.AddApiAntiforgery();
+builder.Services.AddInstapaper(builder.Configuration);
 builder.Services.AddAuthRateLimiting(builder.Configuration);
 builder.Services.AddSingleton<ISystemStateService, SystemStateService>();
 builder.Services.AddSingleton(TimeProvider.System);
@@ -59,6 +61,7 @@ app.MapBootstrapEndpoints();
 app.MapAuthEndpoints();
 app.MapInviteEndpoints();
 app.MapUserEndpoints();
+app.MapInstapaperEndpoints();
 app.MapAdminEndpoints();
 
 // Unknown API routes must 404 rather than fall through to the SPA.

@@ -193,7 +193,8 @@ Available when `AppSettings.InstapaperClientId`, the Client Secret and `PublicBa
 
 ### 5.2 Pasted Access Token
 - The user generates an access token in the Instapaper developer dashboard (Applications → app → *Generate access token*) and pastes it into `/settings`.
-- The server encrypts and stores it via `PUT /api/user/credentials`. No validation call is made at save time; the first push reveals an invalid token (`401` → blocked state).
+- `PUT /api/user/credentials` first verifies the token with `GET {BaseUrl}/api/2/me` (`Authorization: Bearer <token>`, `200` = valid, `401`/`403` = rejected, see https://www.instapaper.com/developers/v2/reference/account). Only a valid token is encrypted and stored, together with the account's `id` and `username` from the response. A rejected token is refused (`400`) and, when Instapaper can't be reached to check it, nothing is saved (`502`).
+- Only the HTTP status is used, never the error `message`. The `premium` flag is not stored.
 
 ### 5.3 Disconnect
 `DELETE /api/user/credentials` removes the stored token and Instapaper identity fields. Pending articles remain `Pending` until a new connection is made.

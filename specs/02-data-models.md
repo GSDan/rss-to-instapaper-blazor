@@ -66,8 +66,8 @@ public class ApplicationUser : IdentityUser<Guid>
 
     // Instapaper API v2 connection (OAuth 2.0 bearer token; tokens do not expire)
     public string? EncryptedInstapaperAccessToken { get; set; } // IDataProtector ciphertext
-    public long? InstapaperUserId { get; set; }                 // from /oauth2/token response; null for pasted tokens
-    public string? InstapaperUsername { get; set; }             // display only
+    public long? InstapaperUserId { get; set; }                 // from /oauth2/token or /api/2/me (account `id`); null until connected
+    public string? InstapaperUsername { get; set; }             // display only (account `username` from the same response)
     public DateTime? InstapaperConnectedUtc { get; set; }
 
     // Set when Instapaper returns 401/402/403: all pushes for this user are paused.

@@ -7,6 +7,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using NSubstitute;
+using RssToInstapaper.Server.Instapaper;
 using RssToInstapaper.Server.Persistence;
 using RssToInstapaper.Server.Persistence.Entities;
 
@@ -23,6 +25,20 @@ public sealed class TestWebApplicationFactory : WebApplicationFactory<Program>
     public string DataDirectory { get; } =
         Path.Combine(Path.GetTempPath(), "rss-to-instapaper-tests", Guid.NewGuid().ToString("N"));
 
+    /// <summary>Stands in for Instapaper's token endpoint, so no test ever touches the network.</summary>
+    public IInstapaperOAuthClient OAuthClient { get; } = Substitute.For<IInstapaperOAuthClient>();
+
+    /// <summary>Stands in for Instapaper's <c>/api/2/me</c>; by default every token is valid.</summary>
+    public IInstapaperAccountClient AccountClient { get; } = CreateAccountClient();
+
+    private static IInstapaperAccountClient CreateAccountClient()
+    {
+        var client = Substitute.For<IInstapaperAccountClient>();
+        client.GetCurrentUserAsync(default!, default).ReturnsForAnyArgs(
+            new InstapaperAccountResult(TokenCheckOutcome.Valid, 17596597, "reader@example.com", false));
+        return client;
+    }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
@@ -33,6 +49,11 @@ public sealed class TestWebApplicationFactory : WebApplicationFactory<Program>
             // Drop the file-backed registration (EF Core 9+ accumulates option configurations, so remove both).
             services.RemoveAll<IDbContextOptionsConfiguration<AppDbContext>>();
             services.RemoveAll<DbContextOptions<AppDbContext>>();
+
+            services.RemoveAll<IInstapaperOAuthClient>();
+            services.AddSingleton(OAuthClient);
+            services.RemoveAll<IInstapaperAccountClient>();
+            services.AddSingleton(AccountClient);
 
             _connection.Open();
             services.AddDbContext<AppDbContext>(options => options.UseAppSqlite(_connection));

@@ -47,6 +47,44 @@ public sealed class ChangePasswordModel
     public ChangePasswordRequest ToRequest() => new() { CurrentPassword = CurrentPassword, NewPassword = NewPassword };
 }
 
+/// <summary>"Paste an access token" form on <c>/settings</c>.</summary>
+public sealed class AccessTokenModel
+{
+    public static readonly IReadOnlyDictionary<string, string> ServerFields = new Dictionary<string, string>
+    {
+        ["accessToken"] = nameof(AccessToken),
+    };
+
+    [Required(ErrorMessage = "Access token is required.")]
+    public string AccessToken { get; set; } = string.Empty;
+
+    public SaveInstapaperTokenRequest ToRequest() => new() { AccessToken = AccessToken.Trim() };
+}
+
+/// <summary>
+/// Turns the <c>?instapaper=…&amp;reason=…</c> query the OAuth callback redirects to into a user-facing message.
+/// Reasons are matched against a fixed set, so nothing from the URL is ever echoed back.
+/// </summary>
+public static class InstapaperCallbackMessages
+{
+    public static string? For(string? outcome, string? reason) => outcome switch
+    {
+        "connected" => "Instapaper connected.",
+        "error" => reason switch
+        {
+            "not_configured" => "Instapaper sign-in isn't set up on this server. Paste an access token instead, or ask an admin.",
+            "state_mismatch" => "The sign-in attempt expired or didn't match. Please try connecting again.",
+            "access_denied" => "Instapaper access was denied.",
+            "invalid_grant" => "Instapaper rejected the sign-in code. Please try connecting again.",
+            "invalid_client" or "unauthorized_client" =>
+                "This server's Instapaper app isn't allowed to connect your account. Owner Only apps only work for the app owner.",
+            "server_error" => "The server could not read its Instapaper app secret. Ask an admin to re-enter it.",
+            _ => "Could not connect to Instapaper. Please try again.",
+        },
+        _ => null,
+    };
+}
+
 /// <summary>Instapaper OAuth app form on <c>/admin</c>. The secret is write-only: blank keeps the stored one.</summary>
 public sealed class AdminSettingsModel
 {

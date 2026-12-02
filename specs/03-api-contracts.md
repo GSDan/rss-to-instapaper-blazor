@@ -66,7 +66,8 @@ Returns `401` (and clears the cookie) if the signed-in user no longer exists.
   "username": "dan",
   "role": "Admin",
   "hasInstapaperCredentials": true,
-  "instapaperUsername": "reader@example.com", // null for pasted tokens / not connected
+  "instapaperUsername": "reader@example.com", // null when not connected
+  "instapaperConnectedUtc": "2026-11-11T12:00:00Z", // null when not connected
   "instapaperBlockedReason": null,            // e.g. "HTTP 401: Invalid token"
   "instapaperOAuthAvailable": true            // Client ID/Secret + PublicBaseUrl configured
 }
@@ -176,19 +177,28 @@ Field rules:
 See `01-architecture-srs.md` §5 for the full flow.
 
 ### `GET /api/instapaper/connect` [Authorize]
-Browser navigation (not XHR). Sets the data-protected `state` cookie and responds `302` to `https://www.instapaper.com/oauth2/authorize`. Returns `302 /settings?instapaper=error&reason=not_configured` if OAuth is not configured.
+Browser navigation (not XHR). Sets the data-protected `state` cookie (`.RssToInstapaper.OAuthState`: HttpOnly, `SameSite=Lax`, path `/api/instapaper`, 10 minutes, bound to the user id) and responds `302` to `https://www.instapaper.com/oauth2/authorize`. Returns `302 /settings?instapaper=error&reason=not_configured` if OAuth is not configured. The Instapaper origin is configurable via `Instapaper:BaseUrl`.
 
 ### `GET /api/instapaper/callback` [Authorize]
 Query: `code`, `state` (or `error`, `error_description`, `state`). Validates state, exchanges the code server-side, stores the encrypted token. Responds `302` to `/settings?instapaper=connected` or `/settings?instapaper=error&reason=<code>`.
+- The state is single use: the cookie is removed whatever the outcome. A missing, expired, forged or other-user's state gives `state_mismatch` and no exchange is attempted.
+- `reason` is always one of a fixed set, never provider text: `not_configured`, `state_mismatch`, `access_denied`, `invalid_grant`, `invalid_client`, `unauthorized_client`, `exchange_failed` (anything else, including network failure), `server_error` (the stored client secret can't be decrypted).
 
-### `PUT /api/user/credentials` [Authorize]
-Stores a pasted access token (encrypted) and clears any blocked state.
+### `PUT /api/user/credentials` [Authorize] [RateLimited]
+Verifies a pasted access token with Instapaper, then stores it (encrypted) and clears any blocked state. Rate limited because each call makes Instapaper check an arbitrary token.
+- The token is trimmed. It must be non-empty, contain no whitespace and be at most 2048 characters; the error key is `accessToken`. These checks run first, so a malformed token never reaches Instapaper.
+- Verification calls `GET https://www.instapaper.com/api/2/me` with `Authorization: Bearer <token>` (`01-architecture-srs.md` §5.2). Only the HTTP status decides the outcome:
+  - `200`: valid. The returned `id` and `username` are stored as `InstapaperUserId` / `InstapaperUsername`.
+  - `401`, `403`: rejected. `400` on key `accessToken`; nothing is changed, so an existing connection is kept.
+  - Anything else (`402`, `429`, `5xx`, timeout, network): the token can't be judged. `502` problem details; nothing is saved and the user can retry.
+- The token is never returned by any endpoint.
 ```json
 // Request
 {
   "accessToken": "aabbccdd11223344"
 }
-// Response: 200 OK | 400 Bad Request (empty)
+// Response: 200 OK | 400 Bad Request (empty, contains whitespace, too long, or rejected by Instapaper)
+//         | 429 Too Many Requests | 502 Bad Gateway (Instapaper could not verify it)
 ```
 
 ### `DELETE /api/user/credentials` [Authorize]
