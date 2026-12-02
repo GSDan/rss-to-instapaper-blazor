@@ -9,6 +9,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using NSubstitute;
 using RssToInstapaper.Server.Feeds;
+using Microsoft.Extensions.Hosting;
+using RssToInstapaper.Server.Ingestion;
 using RssToInstapaper.Server.Instapaper;
 using RssToInstapaper.Server.Persistence;
 using RssToInstapaper.Server.Persistence.Entities;
@@ -28,6 +30,9 @@ public sealed class TestWebApplicationFactory : WebApplicationFactory<Program>
 
     /// <summary>Stands in for Instapaper's token endpoint, so no test ever touches the network.</summary>
     public IInstapaperOAuthClient OAuthClient { get; } = Substitute.For<IInstapaperOAuthClient>();
+
+    /// <summary>Stands in for Instapaper's bookmark endpoint.</summary>
+    public IInstapaperBookmarkClient BookmarkClient { get; } = Substitute.For<IInstapaperBookmarkClient>();
 
     /// <summary>Stands in for fetching feeds, so no test touches the network.</summary>
     public IFeedFetcher FeedFetcher { get; } = Substitute.For<IFeedFetcher>();
@@ -56,6 +61,10 @@ public sealed class TestWebApplicationFactory : WebApplicationFactory<Program>
 
             services.RemoveAll<IInstapaperOAuthClient>();
             services.AddSingleton(OAuthClient);
+            // Tests drive ticks by hand; a live timer would race with them.
+            services.RemoveAll<IHostedService>();
+            services.RemoveAll<IInstapaperBookmarkClient>();
+            services.AddSingleton(BookmarkClient);
             services.RemoveAll<IFeedFetcher>();
             services.AddSingleton(FeedFetcher);
             services.RemoveAll<IInstapaperAccountClient>();

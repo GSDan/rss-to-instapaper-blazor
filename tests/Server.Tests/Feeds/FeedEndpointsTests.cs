@@ -41,9 +41,9 @@ public sealed class FeedEndpointsTests : IAsyncLifetime, IDisposable
         var now = DateTime.UtcNow;
         _factory.FeedFetcher.FetchAsync(default!, default).ReturnsForAnyArgs(new ParsedFeed("My Feed",
         [
-            new FeedItemInfo(now.AddDays(-2), HasFullContent: true),
-            new FeedItemInfo(now.AddDays(-40), HasFullContent: false),
-            new FeedItemInfo(null, HasFullContent: false),
+            new FeedItemInfo { PublishedUtc = now.AddDays(-2), ContentHtml = "<p>x</p>" },
+            new FeedItemInfo { PublishedUtc = now.AddDays(-40) },
+            new FeedItemInfo(),
         ]));
 
         var response = await _client.PostAsJsonAsync("/api/feeds/inspect",

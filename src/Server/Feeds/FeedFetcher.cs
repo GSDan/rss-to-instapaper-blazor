@@ -3,7 +3,18 @@ using System.Xml;
 
 namespace RssToInstapaper.Server.Feeds;
 
-public sealed record FeedItemInfo(DateTime? PublishedUtc, bool HasFullContent);
+/// <summary>One feed entry. <see cref="Summary"/> and <see cref="ContentHtml"/> are raw; <see cref="ContentHtml"/> is null unless the feed carries full content.</summary>
+public sealed record FeedItemInfo
+{
+    public DateTime? PublishedUtc { get; init; }
+    public string? Id { get; init; }
+    public string? Link { get; init; }
+    public string Title { get; init; } = string.Empty;
+    public string? Summary { get; init; }
+    public string? ContentHtml { get; init; }
+
+    public bool HasFullContent => !string.IsNullOrWhiteSpace(ContentHtml);
+}
 
 public sealed record ParsedFeed(string Title, IReadOnlyList<FeedItemInfo> Items);
 
@@ -75,10 +86,7 @@ public sealed class FeedFetcher(HttpClient http) : IFeedFetcher
                 XmlResolver = null,
             });
             var (feed, isRss) = Load(reader);
-            var items = feed.Items.Select(i => new FeedItemInfo(
-                i.PublishDate != default ? i.PublishDate.UtcDateTime
-                    : i.LastUpdatedTime != default ? i.LastUpdatedTime.UtcDateTime : null,
-                HasFullContent(i, isRss))).ToList();
+            var items = feed.Items.Select(i => ToItem(i, isRss)).ToList();
             return new ParsedFeed(feed.Title?.Text?.Trim() ?? string.Empty, items);
         }
         catch (Exception ex) when (ex is XmlException or InvalidOperationException or ArgumentException)
@@ -89,7 +97,7 @@ public sealed class FeedFetcher(HttpClient http) : IFeedFetcher
 
     /// <summary>
     /// RSS's <c>&lt;description&gt;</c> is surfaced as <c>Content</c> by the RSS formatter but is only a summary,
-    /// so the format matters when judging whether an item carries full content.
+    /// so the format matters when separating the summary from full content.
     /// </summary>
     private static (SyndicationFeed Feed, bool IsRss) Load(XmlReader reader)
     {
@@ -110,20 +118,37 @@ public sealed class FeedFetcher(HttpClient http) : IFeedFetcher
         throw new InvalidOperationException("Not an RSS 2.0 or Atom 1.0 feed.");
     }
 
-    private static bool HasFullContent(SyndicationItem item, bool isRss)
+    private static FeedItemInfo ToItem(SyndicationItem item, bool isRss)
     {
-        if (!isRss && item.Content is TextSyndicationContent { Text.Length: > 0 })
-        {
-            return true;
-        }
+        var contentText = (item.Content as TextSyndicationContent)?.Text;
+        var link = item.Links
+            .Where(l => l.RelationshipType is null or "alternate")
+            .Select(l => l.Uri)
+            .FirstOrDefault(u => u is { IsAbsoluteUri: true, Scheme: "http" or "https" });
 
+        return new FeedItemInfo
+        {
+            PublishedUtc = item.PublishDate != default ? item.PublishDate.UtcDateTime
+                : item.LastUpdatedTime != default ? item.LastUpdatedTime.UtcDateTime : null,
+            Id = string.IsNullOrWhiteSpace(item.Id) ? null : item.Id.Trim(),
+            Link = link?.AbsoluteUri,
+            Title = item.Title?.Text?.Trim() ?? string.Empty,
+            Summary = isRss ? item.Summary?.Text ?? contentText : item.Summary?.Text, // RSS puts <description> in either, depending on <content:encoded>
+            ContentHtml = NullIfBlank(isRss ? ContentEncoded(item) : contentText ?? ContentEncoded(item)),
+        };
+    }
+
+    private static string? ContentEncoded(SyndicationItem item)
+    {
         foreach (var ext in item.ElementExtensions)
         {
             if (ext.OuterName == "encoded" && ext.OuterNamespace == ContentModule)
             {
-                return !string.IsNullOrWhiteSpace(ext.GetObject<string>());
+                return ext.GetObject<string>();
             }
         }
-        return false;
+        return null;
     }
+
+    private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }

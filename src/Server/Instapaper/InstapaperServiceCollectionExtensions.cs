@@ -14,6 +14,9 @@ public static class InstapaperServiceCollectionExtensions
         services.AddHttpClient<IInstapaperAccountClient, InstapaperAccountClient>((sp, client) =>
             client.Timeout = sp.GetRequiredService<IOptions<InstapaperOptions>>().Value.Timeout);
 
+        services.AddHttpClient<IInstapaperBookmarkClient, InstapaperBookmarkClient>((sp, client) =>
+            client.Timeout = sp.GetRequiredService<IOptions<InstapaperOptions>>().Value.Timeout);
+
         services.AddSingleton<OAuthStateCookie>();
         return services;
     }

@@ -56,3 +56,47 @@ public sealed class FeedFetcherTests
         act.Should().Throw<FeedFetchException>();
     }
 }
+
+public sealed class FeedFetcherItemTests
+{
+    [Fact]
+    public void Parse_Rss_ExposesIdLinkTitleSummaryAndContentSeparately()
+    {
+        var feed = FeedFetcher.Parse(System.Text.Encoding.UTF8.GetBytes("""
+            <rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Blog</title>
+              <item><guid>g-1</guid><link>https://blog.example.com/a</link><title> Post A </title>
+                <description>Short summary</description><content:encoded>&lt;p&gt;Full&lt;/p&gt;</content:encoded></item>
+              <item><title>No link</title><description>Only a summary</description></item>
+            </channel></rss>
+            """));
+
+        var first = feed.Items[0];
+        first.Id.Should().Be("g-1");
+        first.Link.Should().Be("https://blog.example.com/a");
+        first.Title.Should().Be("Post A");
+        first.Summary.Should().Be("Short summary");
+        first.ContentHtml.Should().Be("<p>Full</p>");
+        var second = feed.Items[1];
+        second.Link.Should().BeNull();
+        second.Summary.Should().Be("Only a summary");
+        second.ContentHtml.Should().BeNull();
+    }
+
+    [Fact]
+    public void Parse_Atom_UsesTheAlternateLinkAndSummary()
+    {
+        var feed = FeedFetcher.Parse(System.Text.Encoding.UTF8.GetBytes("""
+            <feed xmlns="http://www.w3.org/2005/Atom"><title>A</title><updated>2026-11-02T10:00:00Z</updated>
+              <entry><title>E</title><id>urn:e</id><updated>2026-11-02T10:00:00Z</updated>
+                <link rel="alternate" href="https://blog.example.com/e"/><link rel="self" href="https://blog.example.com/e.atom"/>
+                <summary>Sum</summary></entry>
+            </feed>
+            """));
+
+        var item = feed.Items.Single();
+        item.Link.Should().Be("https://blog.example.com/e");
+        item.Id.Should().Be("urn:e");
+        item.Summary.Should().Be("Sum");
+        item.ContentHtml.Should().BeNull();
+    }
+}
