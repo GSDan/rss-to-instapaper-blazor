@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 using Microsoft.JSInterop;
 using RssToInstapaper.Client;
 using RssToInstapaper.Client.Http;
+using RssToInstapaper.Client.Provisioning;
 
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
 builder.RootComponents.Add<App>("#app");
@@ -14,5 +15,6 @@ builder.Services.AddScoped(sp => new HttpClient(
 {
     BaseAddress = baseAddress,
 });
+builder.Services.AddScoped<ProvisioningState>();
 
 await builder.Build().RunAsync();

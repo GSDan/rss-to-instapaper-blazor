@@ -1,0 +1,232 @@
+@page "/setup"
+@layout SetupLayout
+@using System.Net
+@using RssToInstapaper.Client.Http
+@using RssToInstapaper.Client.Provisioning
+@inject HttpClient Http
+@inject ProvisioningState Provisioning
+@inject NavigationManager Navigation
+
+<PageTitle>Setup - RSS to Instapaper</PageTitle>
+
+<h1 class="h3 mb-1">Welcome to RSS to Instapaper</h1>
+<p class="text-muted mb-4">Create the administrator account to finish setting up this instance.</p>
+
+@if (_alreadyProvisioned)
+{
+    <div class="alert alert-info" role="status">
+        This instance has already been set up. <a href="" class="alert-link">Continue to the app</a>.
+    </div>
+}
+else if (_model is not null && _editContext is not null)
+{
+    <EditForm EditContext="_editContext" OnValidSubmit="SubmitAsync">
+        <DataAnnotationsValidator />
+
+        @foreach (var error in _generalErrors)
+        {
+            <div class="alert alert-danger" role="alert">@error</div>
+        }
+
+        <fieldset disabled="@_submitting">
+            <legend class="h5">Administrator</legend>
+
+            <div class="mb-3">
+                <label for="admin-username" class="form-label">Username</label>
+                <InputText id="admin-username" class="form-control" autocomplete="username"
+                           @bind-Value="_model.AdminUsername" />
+                <ValidationMessage For="() => _model.AdminUsername" />
+            </div>
+
+            <div class="mb-3">
+                <label for="admin-password" class="form-label">Password</label>
+                <InputText id="admin-password" type="password" class="form-control" autocomplete="new-password"
+                           aria-describedby="admin-password-help" @bind-Value="_model.AdminPassword" />
+                <div id="admin-password-help" class="form-text">
+                    At least 6 characters, with upper- and lower-case letters, a digit and a symbol.
+                </div>
+                <ValidationMessage For="() => _model.AdminPassword" />
+            </div>
+
+            <div class="mb-4">
+                <label for="admin-password-confirm" class="form-label">Confirm password</label>
+                <InputText id="admin-password-confirm" type="password" class="form-control" autocomplete="new-password"
+                           @bind-Value="_model.ConfirmPassword" />
+                <ValidationMessage For="() => _model.ConfirmPassword" />
+            </div>
+
+            <div class="card mb-4">
+                <div class="card-header">
+                    <div class="form-check form-switch mb-0">
+                        <InputCheckbox id="configure-oauth" class="form-check-input" @bind-Value="_model.ConfigureOAuth" />
+                        <label for="configure-oauth" class="form-check-label">Instapaper OAuth app <span class="text-muted">(optional)</span></label>
+                    </div>
+                </div>
+
+                @if (!_model.ConfigureOAuth)
+                {
+                    <div class="card-body text-muted small">
+                        Lets users connect with a "Connect Instapaper" button. Without it they can still paste an access
+                        token from the Instapaper developer dashboard. You can configure this later under Admin.
+                    </div>
+                }
+                else
+                {
+                    <div class="card-body">
+                        <div class="mb-3">
+                            <label for="client-id" class="form-label">Client ID</label>
+                            <InputText id="client-id" class="form-control" autocomplete="off" spellcheck="false"
+                                       @bind-Value="_model.InstapaperClientId" />
+                            <ValidationMessage For="() => _model.InstapaperClientId" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="client-secret" class="form-label">Client secret</label>
+                            <InputText id="client-secret" type="password" class="form-control" autocomplete="off"
+                                       @bind-Value="_model.InstapaperClientSecret" />
+                            <ValidationMessage For="() => _model.InstapaperClientSecret" />
+                        </div>
+
+                        <div class="mb-2">
+                            <label for="public-base-url" class="form-label">Public base URL</label>
+                            @* Plain input so the redirect URI preview updates while typing. *@
+                            <input id="public-base-url" class="form-control @_editContext.FieldCssClass(() => _model.PublicBaseUrl)"
+                                   inputmode="url" spellcheck="false" aria-describedby="redirect-uri-help"
+                                   value="@_model.PublicBaseUrl" @oninput="OnPublicBaseUrlInput" />
+                            <ValidationMessage For="() => _model.PublicBaseUrl" />
+                        </div>
+
+                        <div id="redirect-uri-help" class="form-text">
+                            @if (_model.RedirectUriPreview is { } redirectUri)
+                            {
+                                <span>Register this redirect URI in the Instapaper developer dashboard:</span>
+                                <code class="d-block mt-1 user-select-all">@redirectUri</code>
+                            }
+                            else
+                            {
+                                <span>The address users reach this app at, e.g. https://rss.example.com (no path).</span>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+
+            <button type="submit" class="btn btn-primary">
+                @if (_submitting)
+                {
+                    <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+                    <span>Setting up…</span>
+                }
+                else
+                {
+                    <span>Finish setup</span>
+                }
+            </button>
+        </fieldset>
+    </EditForm>
+}
+
+@code {
+    private SetupModel? _model;
+    private EditContext? _editContext;
+    private ValidationMessageStore? _serverErrors;
+    private readonly List<string> _generalErrors = [];
+    private bool _submitting;
+    private bool _alreadyProvisioned;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Spec 04: /setup sends you to the dashboard once the instance is provisioned.
+        try
+        {
+            if (await Provisioning.IsProvisionedAsync())
+            {
+                Navigation.NavigateTo("", replace: true);
+                return;
+            }
+        }
+        catch (HttpRequestException)
+        {
+            // The guard already surfaces connectivity problems; show the form and let submit report errors.
+        }
+
+        _model = SetupModel.ForOrigin(Navigation.BaseUri);
+        _editContext = new EditContext(_model);
+        _serverErrors = new ValidationMessageStore(_editContext);
+        // A server-side error for a field is cleared as soon as the user edits that field.
+        _editContext.OnFieldChanged += (_, e) => _serverErrors.Clear(e.FieldIdentifier);
+    }
+
+    private void OnPublicBaseUrlInput(ChangeEventArgs e)
+    {
+        _model!.PublicBaseUrl = e.Value?.ToString();
+        _editContext!.NotifyFieldChanged(_editContext.Field(nameof(SetupModel.PublicBaseUrl)));
+    }
+
+    private async Task SubmitAsync()
+    {
+        _submitting = true;
+        _generalErrors.Clear();
+        _serverErrors!.Clear();
+
+        try
+        {
+            using var response = await Http.PostAsJsonAsync("api/bootstrap", _model!.ToRequest());
+
+            if (response.IsSuccessStatusCode)
+            {
+                // The server has signed the admin in and issued a fresh anti-forgery token.
+                Provisioning.MarkProvisioned();
+                Navigation.NavigateTo("", replace: true);
+                return;
+            }
+
+            if (response.StatusCode == HttpStatusCode.Forbidden)
+            {
+                Provisioning.MarkProvisioned();
+                _alreadyProvisioned = true;
+                return;
+            }
+
+            await ShowProblemAsync(await ApiProblem.ReadAsync(response));
+        }
+        catch (HttpRequestException)
+        {
+            _generalErrors.Add("Could not reach the server. Check that it is running and try again.");
+        }
+        finally
+        {
+            _submitting = false;
+        }
+    }
+
+    private async Task ShowProblemAsync(ApiProblem problem)
+    {
+        if (problem.IsAntiforgeryFailure)
+        {
+            // Fetch a fresh token (any GET /api/* issues one) so simply resubmitting works.
+            try { using var _ = await Http.GetAsync("api/bootstrap/status"); } catch (HttpRequestException) { }
+            _generalErrors.Add("Your security token had expired. Please submit the form again.");
+            return;
+        }
+
+        if (problem.Errors.Count == 0)
+        {
+            _generalErrors.Add(problem.Detail ?? problem.Title ?? "Setup failed. Please try again.");
+            return;
+        }
+
+        foreach (var (serverField, messages) in problem.Errors)
+        {
+            if (SetupModel.PropertyForServerField(serverField) is { } property)
+            {
+                _serverErrors!.Add(_editContext!.Field(property), messages);
+            }
+            else
+            {
+                _generalErrors.AddRange(messages);
+            }
+        }
+        _editContext!.NotifyValidationStateChanged();
+    }
+}

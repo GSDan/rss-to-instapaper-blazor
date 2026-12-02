@@ -17,18 +17,31 @@
 ## 2. Component Design & Interactivity
 
 ### First-Run Setup Wizard (`/setup`)
+- Implementation: `Pages/Setup.razor` (layout `SetupLayout`, no navigation chrome), `Provisioning/SetupModel.cs` (form model and rules), `Provisioning/ProvisioningState.cs` (cached status).
 - Redirects automatically to `/` if instance is already provisioned (`GET /api/bootstrap/status`).
 - Form inputs:
-  - Admin Username
-  - Admin Password + confirmation (masked)
-  - *Optional section "Instapaper OAuth app"* (collapsed, with a note that it can be configured later in `/admin`):
+  - Admin Username (`autocomplete="username"`)
+  - Admin Password + confirmation (masked, `autocomplete="new-password"`), with a hint describing the password policy. Identity's defaults apply: at least 6 characters, upper- and lower-case letters, a digit and a symbol.
+  - *Optional section "Instapaper OAuth app"*: off by default, behind a switch. When off, it shows a note that users can still paste an access token and that OAuth can be configured later in `/admin`. When on:
     - Instapaper Client ID
-    - Instapaper Client Secret (masked)
-    - Public Base URL (pre-filled from the browser's current origin), with the resulting redirect URI shown for registration in the Instapaper developer dashboard.
-- On completion, seeds SQLite, clears setup state, signs in admin, and redirects to dashboard.
+    - Instapaper Client Secret (masked; sent verbatim)
+    - Public Base URL (pre-filled from the browser's current origin), with the resulting redirect URI (`{origin}/api/instapaper/callback`) shown live while typing, for registration in the Instapaper developer dashboard.
+  - The OAuth fields, including the pre-filled URL, are only sent when the section is switched on.
+- Validation:
+  - Client-side rules give instant feedback and are reported together in one pass: required credentials, matching confirmation, client ID/secret pairing, and the URL must be a bare `http(s)` origin.
+  - The server remains authoritative. Its `ValidationProblemDetails` errors are mapped onto the matching inputs, and errors for unknown fields are shown as a general alert.
+- Outcomes:
+  - `200`: the server has signed the admin in and issued a new anti-forgery token. Redirect to the dashboard.
+  - `403` (someone else finished setup): show "already set up" with a link into the app.
+  - Anti-forgery `400`: fetch a fresh token and ask the user to resubmit.
+  - Network failure: show a general error.
 
 ### App-wide Client Behaviour
-- `AuthenticationStateProvider` backed by `GET /api/auth/me`; route guards redirect unauthenticated users to `/login?returnUrl=…`, non-admins away from `/admin`, and everything to `/setup` while unprovisioned.
+- `AuthenticationStateProvider` backed by `GET /api/auth/me`; route guards redirect unauthenticated users to `/login?returnUrl=…` and non-admins away from `/admin`.
+- `ProvisioningGuard` (wrapping the `Router` in `App.razor`) redirects every route to `/setup` while unprovisioned:
+  - It renders nothing until the status is known, so other pages never flash up or call APIs that would answer `428`.
+  - It re-checks on each navigation while unprovisioned; once provisioned, the status is cached.
+  - If the status call fails, it shows a "Can't reach the server" panel with a Retry button.
 - `AntiforgeryHandler` (`DelegatingHandler`, src/Client/Http) handles the anti-forgery token:
   - It copies the `XSRF-TOKEN` cookie into the `X-XSRF-TOKEN` header on `POST`/`PUT`/`PATCH`/`DELETE`, and only for requests to the app's own origin. The token is never sent elsewhere.
   - It reads the cookie fresh for every request (via the `wwwroot/js/cookies.js` module) because the server rotates the token on sign-in and sign-out. Tokens are never cached in .NET memory or stored in `localStorage`.

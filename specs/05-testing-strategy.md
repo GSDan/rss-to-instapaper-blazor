@@ -79,3 +79,9 @@
   8. `UnprovisionedGate_AnswersBeforeAntiforgery`: `428` takes precedence over `400`.
   9. `NonJsonBody_WithValidToken_NeverReachesTheHandler`: a form-encoded body gets `404` and has no side effects.
   10. `SignIn_RotatesTokenToTheNewUser`: after `POST /api/bootstrap` the response carries a new token that works immediately, and the pre-sign-in token is rejected.
+
+### Module I: Blazor Client Logic (`tests/Client.Tests`)
+UI logic is kept in plain classes so it can be unit-tested with the standard stack (no bUnit). Razor components stay thin.
+- **`ProvisioningStateTests`:** queries `GET /api/bootstrap/status`, re-queries while `false`, caches once `true`, `MarkProvisioned` skips the server, and server errors propagate.
+- **`SetupModelTests`:** the URL pre-fill and redirect URI preview; `ToRequest` omits the OAuth fields unless the section is on; required/confirm/OAuth pairing/URL rules; all errors reported in one pass (regression); mapping of server error keys to form fields.
+- **`ApiProblemTests`:** parses validation problems, recognises the anti-forgery problem type, and falls back to the status line for non-JSON bodies.

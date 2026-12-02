@@ -1,0 +1,73 @@
+@using Microsoft.AspNetCore.Components.Routing
+@implements IDisposable
+@inject ProvisioningState Provisioning
+@inject NavigationManager Navigation
+
+@*
+    While the instance is unprovisioned, every route except /setup redirects to /setup
+    (specs/04-ui-ux-blazor.md "App-wide Client Behaviour"). Nothing renders until the status is known,
+    so other pages never flash up and never call APIs that would answer 428.
+*@
+@if (_error is not null)
+{
+    <div class="container py-5" role="alert">
+        <h1 class="h4">Can't reach the server</h1>
+        <p class="text-muted">@_error</p>
+        <button class="btn btn-primary" @onclick="RetryAsync">Retry</button>
+    </div>
+}
+else if (_ready)
+{
+    @ChildContent
+}
+
+@code {
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+
+    private bool _ready;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Navigation.LocationChanged += OnLocationChanged;
+        await EnforceAsync(Navigation.Uri);
+    }
+
+    private async Task EnforceAsync(string uri)
+    {
+        try
+        {
+            _error = null;
+            if (!await Provisioning.IsProvisionedAsync() && !IsSetupRoute(uri))
+            {
+                _ready = false;
+                Navigation.NavigateTo("setup", replace: true);
+                return;
+            }
+            _ready = true;
+        }
+        catch (HttpRequestException ex)
+        {
+            _error = $"Could not check whether this instance has been set up ({ex.Message}).";
+        }
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) =>
+        _ = InvokeAsync(async () =>
+        {
+            await EnforceAsync(e.Location);
+            StateHasChanged();
+        });
+
+    private Task RetryAsync() => EnforceAsync(Navigation.Uri);
+
+    private bool IsSetupRoute(string uri)
+    {
+        var path = Navigation.ToBaseRelativePath(uri);
+        var end = path.IndexOfAny(['?', '#']);
+        path = (end >= 0 ? path[..end] : path).TrimEnd('/');
+        return string.Equals(path, "setup", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
+}
