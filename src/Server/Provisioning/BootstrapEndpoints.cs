@@ -17,7 +17,7 @@ public static class BootstrapEndpoints
         group.MapGet("/status", async (ISystemStateService systemState, CancellationToken ct) =>
             TypedResults.Ok(new BootstrapStatusResponse(await systemState.IsProvisionedAsync(ct))));
 
-        group.MapPost("", BootstrapAsync);
+        group.MapPost("", BootstrapAsync).RequireRateLimiting(AuthRateLimiting.PolicyName);
 
         return app;
     }

@@ -17,7 +17,7 @@
 ## 2. Component Design & Interactivity
 
 ### First-Run Setup Wizard (`/setup`)
-- Implementation: `Pages/Setup.razor` (layout `SetupLayout`, no navigation chrome), `Provisioning/SetupModel.cs` (form model and rules), `Provisioning/ProvisioningState.cs` (cached status).
+- Implementation: `Pages/Setup.razor` (layout `CenteredLayout`, no navigation chrome; shared with `/login`), `Provisioning/SetupModel.cs` (form model and rules), `Provisioning/ProvisioningState.cs` (cached status).
 - Redirects automatically to `/` if instance is already provisioned (`GET /api/bootstrap/status`).
 - Form inputs:
   - Admin Username (`autocomplete="username"`)
@@ -37,7 +37,15 @@
   - Network failure: show a general error.
 
 ### App-wide Client Behaviour
-- `AuthenticationStateProvider` backed by `GET /api/auth/me`; route guards redirect unauthenticated users to `/login?returnUrl=…` and non-admins away from `/admin`.
+- `ApiAuthenticationStateProvider` (src/Client/Auth) is backed by `GET /api/auth/me`:
+  - The auth cookie is HttpOnly, so the client asks the server who is signed in.
+  - A `401` or `428` from `/me`, or a network failure, means anonymous.
+  - The result is cached until `Refresh()`, which runs after login and setup, or until an API call reports `401`.
+  - `CurrentUser` exposes the full `MeResponse`, e.g. for the Instapaper banner.
+- Pages are deny-by-default: `Pages/_Imports.razor` applies `[Authorize]`, and only `/setup`, `/login`, `/register` and the not-found page opt out with `[AllowAnonymous]`.
+- `AuthorizeRouteView` handles access:
+  - Anonymous users are sent to `/login?returnUrl=<current page>`.
+  - Signed-in users without permission (e.g. non-admins on `/admin`) see a "Not allowed" message.
 - `ProvisioningGuard` (wrapping the `Router` in `App.razor`) redirects every route to `/setup` while unprovisioned:
   - It renders nothing until the status is known, so other pages never flash up or call APIs that would answer `428`.
   - It re-checks on each navigation while unprovisioned; once provisioned, the status is cached.
@@ -47,8 +55,28 @@
   - It reads the cookie fresh for every request (via the `wwwroot/js/cookies.js` module) because the server rotates the token on sign-in and sign-out. Tokens are never cached in .NET memory or stored in `localStorage`.
   - If no token exists yet, it first calls `GET /api/bootstrap/status` to obtain one.
   - A `400` with problem `type` `urn:rss-to-instapaper:antiforgery` is surfaced as an error and not retried automatically.
-- On `401`, the client redirects to `/login`.
+- On `401`, the client redirects to `/login`:
+  - `SessionExpiryHandler` (after `AntiforgeryHandler` in the HttpClient pipeline) turns a `401` from any API call into "session ended", via the `AuthSession` signal.
+  - The auth state flips to anonymous and the route view redirects to `/login?returnUrl=…`.
+  - `401`s from `/api/auth/login` (wrong credentials) and `/api/auth/me` (not signed in) are excluded.
+- The signed-in username and a **Sign out** button are shown in the top bar. Sign out:
+  - calls `POST /api/auth/logout`, then
+  - does a **full page reload** to `/login`, which discards everything the previous session left in client memory.
 - If the user has no Instapaper credentials or pushes are blocked, a persistent banner on every page links to `/settings`.
+
+### Login (`/login`)
+- `Pages/Login.razor`, `CenteredLayout`.
+- Fields: Username (`autocomplete="username"`) and Password (`autocomplete="current-password"`), both required.
+- `returnUrl` query parameter:
+  - It is honoured only if it is an app-local path (`ReturnUrl.Sanitize`), which prevents open redirects.
+  - Absolute URLs, `//host`, `/\host`, control characters and `/login` itself all fall back to `/`.
+- Already signed in on arrival: go straight to `returnUrl`.
+- Outcomes:
+  - `200`: await `Auth.Refresh()` so the target page sees the new state, then navigate to `returnUrl`.
+  - `401`: show one generic "invalid username or password" message.
+  - `429`: show "too many attempts".
+  - Anti-forgery `400`: fetch a fresh token and ask the user to resubmit.
+  - In every failure case the password field is cleared.
 
 ### Main Feed Dashboard (`/`)
 - Shows user's active feeds with masked URLs for privacy.

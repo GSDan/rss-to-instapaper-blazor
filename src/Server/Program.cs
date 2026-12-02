@@ -10,8 +10,10 @@ var builder = WebApplication.CreateBuilder(args);
 var storage = builder.Services.AddStorage(builder.Configuration, builder.Environment);
 builder.Services.AddPersistence(storage);
 builder.Services.AddSecretEncryption(storage);
+builder.Services.AddReverseProxySupport(builder.Configuration);
 builder.Services.AddAppIdentity();
 builder.Services.AddApiAntiforgery();
+builder.Services.AddAuthRateLimiting(builder.Configuration);
 builder.Services.AddSingleton<ISystemStateService, SystemStateService>();
 builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks();
@@ -24,6 +26,11 @@ var app = builder.Build();
 
 await app.Services.MigrateDatabaseAsync();
 
+// First: everything after this must see the client's real scheme and IP (Secure cookies, rate limiting).
+app.UseForwardedHeaders();
+
+app.UseMiddleware<SecurityHeadersMiddleware>();
+
 if (app.Environment.IsDevelopment())
 {
     app.UseWebAssemblyDebugging();
@@ -34,21 +41,25 @@ app.UseMiddleware<ProvisioningGateMiddleware>();
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 // After auth: tokens are user-bound, and unauthenticated calls should get 401 rather than 400.
 app.UseMiddleware<ApiAntiforgeryMiddleware>();
 
-// Serves the referenced Client project's wwwroot and _framework files (fingerprinted, compressed).
-app.MapStaticAssets();
+// Authorization is deny-by-default (fallback policy), so public endpoints opt out explicitly.
 
-app.MapHealthChecks("/healthz");
+// Serves the referenced Client project's wwwroot and _framework files (fingerprinted, compressed).
+app.MapStaticAssets().AllowAnonymous();
+
+app.MapHealthChecks("/healthz").AllowAnonymous();
 
 app.MapBootstrapEndpoints();
+app.MapAuthEndpoints();
 
 // Unknown API routes must 404 rather than fall through to the SPA.
-app.Map("/api/{**path}", () => Results.NotFound());
+app.Map("/api/{**path}", () => Results.NotFound()).AllowAnonymous();
 
-app.MapFallbackToFile("index.html");
+app.MapFallbackToFile("index.html").AllowAnonymous();
 
 await app.RunAsync();
 

@@ -11,7 +11,9 @@ General conventions:
   - Every `POST`/`PUT`/`PATCH`/`DELETE` under `/api/*` must send the `XSRF-TOKEN` cookie value in an `X-XSRF-TOKEN` header. This applies to `[Anonymous]` routes too.
   - Any `GET /api/*` response refreshes the `XSRF-TOKEN` cookie for the current user. Endpoints that sign a user in or out return a fresh token in the same response.
   - A missing, stale or invalid token returns `400` `application/problem+json` with `"type": "urn:rss-to-instapaper:antiforgery"`, which is distinct from validation failures. The shared constants are in `RssToInstapaper.Shared.Contracts.AntiforgeryContract`.
-- Status precedence when several apply: `428` (unprovisioned) → `401`/`403` (auth) → `400` anti-forgery → `400` body binding and validation → endpoint result.
+- **Authorization is deny-by-default:** routes not marked `[Anonymous]` require a signed-in user, and `[Admin]` routes use the `AuthorizationPolicies.Admin` policy. Unauthenticated calls get `401` and non-admins get `403`, never a redirect.
+- **Rate-limited routes** (`[RateLimited]`) allow 10 requests per client IP per minute by default and answer `429` with `Retry-After` beyond that.
+- Status precedence when several apply: `428` (unprovisioned) → `401`/`403` (auth) → `429` (rate limit) → `400` anti-forgery → `400` body binding and validation → endpoint result.
 
 ## 1. System & Authentication Endpoints
 
@@ -24,7 +26,7 @@ Liveness check (database reachable). Response: `200 OK` with `Healthy`.
 { "isProvisioned": false }
 ```
 
-### `POST /api/bootstrap` [Anonymous]
+### `POST /api/bootstrap` [Anonymous] [RateLimited]
 Provisions the initial instance. Active only when `AppSettings.IsProvisioned == false`. Instapaper and public URL fields are optional.
 ```json
 // Request
@@ -38,20 +40,25 @@ Provisions the initial instance. Active only when `AppSettings.IsProvisioned == 
 // Response: 200 OK (admin signed in, Set-Cookie incl. a new XSRF-TOKEN for the admin) | 400 Bad Request | 403 Forbidden (if already provisioned)
 ```
 
-### `POST /api/auth/login` [Anonymous]
+### `POST /api/auth/login` [Anonymous] [RateLimited]
+Signs in with a persistent cookie (14-day sliding expiry). The username is trimmed; the password is used verbatim.
 ```json
 // Request
 {
   "username": "dan",
   "password": "UserPassword123!"
 }
-// Response: 200 OK (with Set-Cookie, incl. a new XSRF-TOKEN for the user) | 401 Unauthorized
+// Response: 200 OK, empty body (Set-Cookie, incl. a new XSRF-TOKEN for the user)
+//         | 400 Bad Request (username/password missing; ValidationProblemDetails)
+//         | 401 Unauthorized (wrong password, unknown user or locked account; identical problem body for all three)
+//         | 429 Too Many Requests
 ```
 
 ### `POST /api/auth/logout` [Authorize]
 Clears authentication cookie and issues a new anonymous `XSRF-TOKEN`. Response: `200 OK`.
 
 ### `GET /api/auth/me` [Authorize]
+Returns `401` (and clears the cookie) if the signed-in user no longer exists.
 ```json
 // Response: 200 OK
 {
@@ -83,7 +90,7 @@ Clears authentication cookie and issues a new anonymous `XSRF-TOKEN`. Response: 
 }
 ```
 
-### `POST /api/auth/register-with-token` [Anonymous]
+### `POST /api/auth/register-with-token` [Anonymous] [RateLimited]
 Consumes the invite (single use) and signs the new user in.
 ```json
 // Request

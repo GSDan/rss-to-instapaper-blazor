@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
@@ -51,6 +52,24 @@ public sealed class TestWebApplicationFactory : WebApplicationFactory<Program>
             db.AppSettings.Add(new AppSettings { IsProvisioned = true });
             await db.SaveChangesAsync();
         }
+    }
+
+    public const string DefaultPassword = "Correct-Horse-9";
+
+    /// <summary>Creates a user through Identity (real password hashing and lockout settings).</summary>
+    public async Task<ApplicationUser> CreateUserAsync(
+        string username, UserRole role = UserRole.User, string password = DefaultPassword, Action<ApplicationUser>? configure = null)
+    {
+        await using var scope = Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = new ApplicationUser { UserName = username, Role = role };
+        configure?.Invoke(user);
+        var result = await users.CreateAsync(user, password);
+        if (!result.Succeeded)
+        {
+            throw new InvalidOperationException(string.Join("; ", result.Errors.Select(e => e.Description)));
+        }
+        return user;
     }
 
     protected override void Dispose(bool disposing)

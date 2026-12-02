@@ -23,6 +23,15 @@ services:
       start_period: 10s
 ```
 
+### Optional security settings (environment variables)
+None are needed for the standard setup: a reverse proxy on the same Docker network or LAN, using the defaults below.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `ReverseProxy__TrustedNetworks__0`, `__1`, … | `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7` (+ loopback, always) | CIDR ranges whose `X-Forwarded-*` headers are trusted. Setting any entry replaces the defaults. Narrow it to the proxy's address or network if untrusted clients can reach port 8080 directly. |
+| `Security__AuthRateLimit__PermitLimit` | `10` | Login, bootstrap and registration attempts allowed per client IP per window. |
+| `Security__AuthRateLimit__Window` | `00:01:00` | Length of the rate-limit window. |
+
 ## 2. Directory Layout on Host Mount (`./data:/app/data`)
 ```
 /app/data/
@@ -34,6 +43,7 @@ services:
 ```
 
 ## 3. Reverse Proxy Configuration Example (Caddy)
+The proxy must set `X-Forwarded-Proto` (so cookies get `Secure` over HTTPS) and `X-Forwarded-For` (so rate limiting sees real client IPs). Caddy's `reverse_proxy` sets both by default; the explicit `header_up` below is kept for clarity. HSTS, if wanted, belongs on the proxy.
 ```caddyfile
 rss.home.internal {
     reverse_proxy rss-to-instapaper:8080 {

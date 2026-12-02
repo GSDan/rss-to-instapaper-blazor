@@ -1,0 +1,26 @@
+@inject HttpClient Http
+@inject NavigationManager Navigation
+
+<button type="button" class="btn btn-link px-0" @onclick="LogoutAsync" disabled="@_busy">Sign out</button>
+
+@code {
+    private bool _busy;
+
+    private async Task LogoutAsync()
+    {
+        _busy = true;
+        try
+        {
+            // The server clears the cookie and hands out an anonymous anti-forgery token for the next login.
+            using var _ = await Http.PostAsync("api/auth/logout", content: null);
+        }
+        catch (HttpRequestException)
+        {
+            // Still reload below; if the server was unreachable the session may persist, and /me will say so.
+        }
+
+        // Full reload rather than an in-app navigation: it discards everything the previous user's session left
+        // in client memory (cached /me data, page state), and the fresh app asks the server who is signed in.
+        Navigation.NavigateTo("login", forceLoad: true, replace: true);
+    }
+}

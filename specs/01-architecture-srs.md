@@ -51,10 +51,35 @@ The application is structured as a single-container, self-hosted appliance imple
 
 ### Session Management & Anti-Forgery
 - **BFF Cookie Flow:** Authentication utilizes ASP.NET Core Identity cookie authentication (`Identity.Application`).
-- **Cookie Flags:** `HttpOnly = true`, `Secure = SameAsRequest` (allows local LAN HTTP or reverse-proxy HTTPS via `X-Forwarded-Proto`), `SameSite = SameSiteMode.Lax`.
-- **Forwarded Headers:** `UseForwardedHeaders` honours `X-Forwarded-Proto` / `X-Forwarded-For` from the reverse proxy.
+- **Cookie Flags:** `HttpOnly = true`, `Secure = SameAsRequest` (allows local LAN HTTP or reverse-proxy HTTPS via `X-Forwarded-Proto`), `SameSite = SameSiteMode.Lax`. The cookie is persistent with a 14-day sliding expiry.
+- **Session Revocation:** the cookie is re-validated against the user's security stamp every 5 minutes. A password change, a deleted user or a forced sign-out therefore ends other sessions within that window. `GET /api/auth/me` signs out a cookie whose user no longer exists.
+- **Forwarded Headers:**
+  - `UseForwardedHeaders` runs first in the pipeline and honours `X-Forwarded-Proto` and `X-Forwarded-For`. It only trusts the nearest hop (`ForwardLimit = 1`), and only when that hop is loopback or in `ReverseProxy:TrustedNetworks`.
+  - That setting defaults to the private ranges `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` and `fc00::/7`, so a proxy on a Docker bridge network or the LAN works with no configuration.
+  - Setting the list replaces the defaults. Narrow it when untrusted clients can reach port 8080 directly: they could otherwise spoof their IP for rate limiting.
+- **Authorization is deny-by-default:**
+  - A fallback policy requires an authenticated user on every endpoint without explicit metadata.
+  - Public endpoints opt out with `.AllowAnonymous()`: the static assets, the SPA fallback, `/healthz`, `/api/bootstrap/*`, `/api/auth/login` and the `/api/*` 404 catch-all.
+  - The Blazor client mirrors this with `@attribute [Authorize]` in `Pages/_Imports.razor`, which is UX only.
 - **Anti-Forgery:** see *Anti-Forgery (CSRF) Protection* below.
-- **Roles:** `ApplicationUser.Role` is emitted as a `ClaimTypes.Role` claim at sign-in and enforced with `RequireAuthorization(p => p.RequireRole("Admin"))`.
+- **Roles:** `ApplicationUser.Role` is emitted as a `ClaimTypes.Role` claim at sign-in and enforced with `.RequireAuthorization(AuthorizationPolicies.Admin)` (role `Admin`).
+
+### Credential Protection
+- **Account lockout:** 5 consecutive failed passwords lock the account for 15 minutes, and a locked account fails even with the correct password. A successful sign-in resets the count.
+- **Per-IP rate limiting:** credential endpoints (`POST /api/auth/login`, `POST /api/bootstrap`, and later `POST /api/auth/register-with-token`) allow 10 attempts per client IP per minute. This is configurable under `Security:AuthRateLimit` (`PermitLimit`, `Window`). Excess requests get `429` with `Retry-After`. Lockout stops guessing against one account; the rate limit stops one client spraying passwords across many accounts.
+- **No account enumeration:**
+  - Unknown username, wrong password and locked account all return the same `401` body.
+  - For unknown usernames the server still runs a PBKDF2 verification against a dummy hash, so response timing matches a real check.
+
+### Response Headers
+Every response carries:
+- `X-Content-Type-Options: nosniff`
+- `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'` (against clickjacking)
+- `Referrer-Policy: same-origin`
+- `Cross-Origin-Opener-Policy: same-origin`
+- a restrictive `Permissions-Policy`
+
+A full script/style CSP is out of scope for now. Blazor WebAssembly needs `'wasm-unsafe-eval'` and a hash for its inline import map, which should be added as a separately tested change. HSTS is left to the TLS-terminating proxy, because the app itself may legitimately be served over plain HTTP on the LAN.
 
 ### Anti-Forgery (CSRF) Protection
 The browser attaches the auth cookie automatically, so every state-changing request must also prove it came from the app's own script. `SameSite=Lax` on the auth cookie is defence in depth only, and is not relied on. Homelab deployments commonly host other apps on sibling subdomains (`*.example.com`), which count as *same-site* and would bypass it.
@@ -76,7 +101,7 @@ The browser attaches the auth cookie automatically, so every state-changing requ
 **Validation:**
 - Every `POST`, `PUT`, `PATCH` and `DELETE` under `/api/*` requires the `X-XSRF-TOKEN` header. This includes anonymous endpoints (`/api/bootstrap`, `/api/auth/login`, `/api/auth/register-with-token`), which defends against login CSRF and instance hijacking during first run. There are no per-endpoint exemptions.
 - Enforced by `ApiAntiforgeryMiddleware`. The built-in `UseAntiforgery()` only validates form-bound endpoints, and this API is JSON-only.
-- Pipeline order: provisioning gate (`428`) → authentication → authorization (`401`/`403`) → anti-forgery (`400`) → endpoint (validation `400`, business logic). An expired session therefore surfaces as `401`, not as a token failure.
+- Pipeline order: forwarded headers → security headers → provisioning gate (`428`) → authentication → authorization (`401`/`403`) → rate limiting (`429`) → anti-forgery (`400`) → endpoint (validation `400`, business logic). An expired session therefore surfaces as `401`, not as a token failure.
 - Failure: `400` `application/problem+json` with `type: "urn:rss-to-instapaper:antiforgery"`. The request has no side effects, and a warning is logged without the token value.
 
 **Supporting rules:**

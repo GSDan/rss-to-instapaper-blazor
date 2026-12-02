@@ -85,3 +85,21 @@ UI logic is kept in plain classes so it can be unit-tested with the standard sta
 - **`ProvisioningStateTests`:** queries `GET /api/bootstrap/status`, re-queries while `false`, caches once `true`, `MarkProvisioned` skips the server, and server errors propagate.
 - **`SetupModelTests`:** the URL pre-fill and redirect URI preview; `ToRequest` omits the OAuth fields unless the section is on; required/confirm/OAuth pairing/URL rules; all errors reported in one pass (regression); mapping of server error keys to form fields.
 - **`ApiProblemTests`:** parses validation problems, recognises the anti-forgery problem type, and falls back to the status line for non-JSON bodies.
+- **`ReturnUrlTests`:** open-redirect guard. Local paths are kept; absolute URLs, `//host`, `/\host`, control characters, non-rooted paths and `/login` fall back to `/`. Login URLs round-trip.
+- **`ApiAuthenticationStateProviderTests`:** builds the principal (name, role, user id) from `/me`; `401`/`428`/`5xx`/network failures mean anonymous; caches until `Refresh()`; a session-ended signal flips to anonymous without a server call.
+- **`SessionExpiryHandlerTests`:** a `401` from API calls ends the session, except from `/api/auth/login` and `/api/auth/me`; other statuses are ignored.
+
+### Module J: Authentication & Transport Security (WebApplicationFactory)
+- **Class:** `AuthEndpointsTests`
+  1. `Login_ValidCredentials_SignsInAndMeDescribesTheUser`; `Login_IssuesPersistentHttpOnlyLaxCookie`; `Login_UsernameIsTrimmed`.
+  2. `Login_WrongPasswordAndUnknownUser_AreIndistinguishable`: same status and problem body.
+  3. `Login_MissingFields_Returns400WithFieldErrors`.
+  4. `Login_RepeatedFailures_LockTheAccount_EvenForTheRightPassword`; `Login_SuccessResetsTheFailureCount`.
+  5. `Login_IssuesTokenForTheSignedInUser_SoTheNextMutationWorks`; `Logout_EndsTheSession_AndIssuesAnAnonymousToken`.
+  6. `Logout_Anonymous_Returns401`; `Me_Anonymous_Returns401`; `Me_DeletedUser_Returns401`; `Me_ReportsInstapaperConnectionState`.
+  7. `Authorization_IsDenyByDefault` (fallback policy); `AdminPolicy_RequiresTheAdminRole`.
+- **Class:** `TransportSecurityTests`. A startup filter sets the socket-level client IP per request.
+  1. `ForwardedProtoHttps_FromTrustedProxy_MarksCookiesSecure` / `_FromUntrustedClient_IsIgnored`; `TrustedNetworks_CanBeNarrowedByConfiguration`.
+  2. `Login_IsRateLimitedPerClientIp_WithRetryAfter` (partitioned by the forwarded client IP); `Bootstrap_IsRateLimited`.
+  3. `EveryResponse_CarriesSecurityHeaders` (SPA, API and `/healthz`).
+- **Browser verification:** the setup and login flows have also been driven end-to-end in headless Chrome over the DevTools protocol. This is not yet automated in CI.

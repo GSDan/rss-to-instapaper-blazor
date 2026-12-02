@@ -1,10 +1,12 @@
 @page "/setup"
-@layout SetupLayout
+@layout CenteredLayout
+@attribute [AllowAnonymous]
 @using System.Net
 @using RssToInstapaper.Client.Http
 @using RssToInstapaper.Client.Provisioning
 @inject HttpClient Http
 @inject ProvisioningState Provisioning
+@inject ApiAuthenticationStateProvider Auth
 @inject NavigationManager Navigation
 
 <PageTitle>Setup - RSS to Instapaper</PageTitle>
@@ -175,8 +177,10 @@ else if (_model is not null && _editContext is not null)
 
             if (response.IsSuccessStatusCode)
             {
-                // The server has signed the admin in and issued a fresh anti-forgery token.
+                // The server has signed the admin in and issued a fresh anti-forgery token. Pick up the new
+                // auth state before navigating, or the dashboard would bounce to /login.
                 Provisioning.MarkProvisioned();
+                await Auth.Refresh();
                 Navigation.NavigateTo("", replace: true);
                 return;
             }

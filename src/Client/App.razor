@@ -1,7 +1,25 @@
 <ProvisioningGuard>
     <Router AppAssembly="@typeof(App).Assembly" NotFoundPage="typeof(Pages.NotFound)">
         <Found Context="routeData">
-            <RouteView RouteData="@routeData" DefaultLayout="@typeof(MainLayout)"/>
+            @* Pages require a signed-in user unless marked [AllowAnonymous] (Pages/_Imports.razor). *@
+            <AuthorizeRouteView RouteData="@routeData" DefaultLayout="@typeof(MainLayout)">
+                <Authorizing>
+                    <p class="p-4 text-muted">Loading…</p>
+                </Authorizing>
+                <NotAuthorized>
+                    @if (context.User.Identity?.IsAuthenticated != true)
+                    {
+                        <RedirectToLogin />
+                    }
+                    else
+                    {
+                        <div class="p-4" role="alert">
+                            <h1 class="h4">Not allowed</h1>
+                            <p>You don't have permission to view this page. <a href="">Back to the dashboard</a></p>
+                        </div>
+                    }
+                </NotAuthorized>
+            </AuthorizeRouteView>
             <FocusOnNavigate RouteData="@routeData" Selector="h1" />
         </Found>
     </Router>

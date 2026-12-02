@@ -1,0 +1,8 @@
+@inject NavigationManager Navigation
+
+@* Rendered by AuthorizeRouteView for anonymous users on a protected page: go to /login and come back afterwards. *@
+
+@code {
+    protected override void OnInitialized() =>
+        Navigation.NavigateTo(ReturnUrl.LoginUrlFor(Navigation.ToBaseRelativePath(Navigation.Uri)), replace: true);
+}
