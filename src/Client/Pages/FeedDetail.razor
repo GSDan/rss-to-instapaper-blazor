@@ -1,0 +1,315 @@
+@page "/feeds/{Id:guid}"
+@using RssToInstapaper.Client.Feeds
+@using RssToInstapaper.Client.Forms
+@inject HttpClient Http
+@inject NavigationManager Navigation
+@inject ToastService Toasts
+
+<PageTitle>@(_feed?.Title ?? "Feed") - RSS to Instapaper</PageTitle>
+
+<p class="mb-3"><a href="">&larr; Dashboard</a></p>
+
+@if (_notFound)
+{
+    <div class="alert alert-warning" role="alert">This feed does not exist.</div>
+}
+else if (_loadFailed)
+{
+    <div class="alert alert-danger" role="alert">
+        Could not load this feed.
+        <button type="button" class="btn btn-link p-0 align-baseline" @onclick="LoadAsync">Retry</button>
+    </div>
+}
+else if (_feed is null || _articles is null)
+{
+    <p class="text-muted">Loading…</p>
+}
+else
+{
+    <div class="d-flex align-items-center gap-2 mb-1">
+        <FeedFavicon FeedId="_feed.Id" />
+        <h1 class="h3 mb-0">@_feed.Title</h1>
+        <span class="badge @BadgeClass(_feed.HealthStatus)">@_feed.HealthStatus</span>
+        <button type="button" class="btn btn-outline-secondary btn-sm ms-auto icon-button" title="Edit feed" aria-label="Edit feed" @onclick="() => _showEdit = true">
+            @* edit: Google Material Symbols (outlined, weight 400), Apache License 2.0 *@
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960" aria-hidden="true"><path d="M200-200h56l345-345-56-56-345 345v56Zm572-403L602-771l56-56q23-23 56.5-23t56.5 23l56 56q23 23 24 55.5T829-660l-57 57Zm-58 59L290-120H120v-170l424-424 170 170Zm-141-29-28-28 56 56-28-28Z"/></svg>
+        </button>
+        <button type="button" class="btn btn-danger btn-sm delete-button" title="Delete feed" aria-label="Delete feed" @onclick="() => _confirmDelete = true">
+            @* delete_forever: Google Material Symbols (outlined, weight 400), Apache License 2.0 *@
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960" aria-hidden="true"><path d="M376-300l104-104 104 104 56-56-104-104 104-104-56-56-104 104-104-104-56 56 104 104-104 104 56 56Zm-96 180q-33 0-56.5-23.5T200-200v-520h-40v-80h200v-40h240v40h200v80h-40v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520Zm-400 0v520-520Z"/></svg>
+        </button>
+    </div>
+    <p class="text-muted small mb-1">@FeedUrlMask.Mask(_feed.FeedUrl)</p>
+    <p class="small mb-3">
+        @_feed.PushedArticlesCount of @_feed.TotalArticlesTracked articles synced
+        &middot; Last poll: @if (_feed.LastPolledUtc is { } polled) { <RelativeTimeText Utc="polled" /> } else { <text>not yet</text> }
+    </p>
+    @if (_feed.LastErrorMessage is { } feedError)
+    {
+        <p class="small text-danger">@feedError</p>
+    }
+
+    <div class="d-flex align-items-center gap-2 mb-3">
+        <label for="status-filter" class="form-label mb-0">Status</label>
+        <select id="status-filter" class="form-select form-select-sm w-auto" value="@_filter" @onchange="OnFilterChanged">
+            @foreach (var option in Filters)
+            {
+                <option value="@option">@option</option>
+            }
+        </select>
+    </div>
+
+    @if (_articles.Items.Count == 0)
+    {
+        <p class="text-muted">No articles@(_filter == "All" ? " yet." : " with this status.")</p>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table align-middle">
+                <thead>
+                    <tr><th>Published</th><th>Article</th><th>Delivery</th><th>Status</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var article in _articles.Items)
+                    {
+                        <tr @key="article.Id">
+                            <td class="text-nowrap"><RelativeTimeText Utc="article.PublishedUtc" /></td>
+                            <td>
+                                @if (IsHttp(article.ArticleUrl))
+                                {
+                                    <a href="@article.ArticleUrl" target="_blank" rel="noopener noreferrer">@Display(article)</a>
+                                }
+                                else
+                                {
+                                    @Display(article)
+                                }
+                            </td>
+                            <td>@DeliveryLabel(article.DeliveryType)</td>
+                            <td>
+                                <span class="badge @StatusClass(article)" title="@article.LastErrorMessage">@StatusLabel(article)</span>
+                                @if (article.Status == "Pending" && article.RetryCount > 0 && article.NextRetryUtc is { } next)
+                                {
+                                    <div class="small text-muted">next try <RelativeTimeText Utc="next" /></div>
+                                }
+                                @if (article.LastErrorMessage is { } error && (article.Status == "Pending" || article.Status == "Failed"))
+                                {
+                                    <div class="small text-danger">@error</div>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="d-flex justify-content-between align-items-center">
+            <span class="small text-muted">@_articles.TotalCount article@(_articles.TotalCount == 1 ? "" : "s"), page @_articles.Page of @PageCount</span>
+            <div class="btn-group">
+                <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(_articles.Page <= 1)" @onclick="() => GoToAsync(_articles.Page - 1)">Previous</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(_articles.Page >= PageCount)" @onclick="() => GoToAsync(_articles.Page + 1)">Next</button>
+            </div>
+        </div>
+    }
+}
+
+@if (_showEdit && _feed is not null)
+{
+    <EditFeedModal Feed="_feed" OnClose="() => _showEdit = false" OnSaved="OnSaved" />
+}
+
+@if (_confirmDelete)
+{
+    <div class="modal-backdrop fade show"></div>
+    <div class="modal d-block" tabindex="-1" role="alertdialog" aria-modal="true" aria-labelledby="delete-feed-title" aria-describedby="delete-feed-text">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 id="delete-feed-title" class="modal-title h5">Delete this feed?</h2>
+                </div>
+                <div class="modal-body">
+                    <p id="delete-feed-text" class="mb-0">Any synced articles will remain in your Instapaper account.</p>
+                    @if (_deleteFailed)
+                    {
+                        <div class="alert alert-danger mt-3 mb-0" role="alert">Could not delete the feed. Try again.</div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" disabled="@_deleting" @onclick="CancelDelete">Cancel</button>
+                    <button type="button" class="btn btn-danger" disabled="@_deleting" @onclick="DeleteAsync">Delete</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private bool _showEdit;
+    private bool _confirmDelete;
+    private bool _deleting;
+    private bool _deleteFailed;
+
+    private const int PageSize = 20;
+    private static readonly string[] Filters = ["All", "Pending", "Pushed", "Failed", "Skipped"];
+
+    [Parameter] public Guid Id { get; set; }
+
+    private FeedSummaryDto? _feed;
+    private FeedArticlePage? _articles;
+    private string _filter = "All";
+    private int _page = 1;
+    private bool _notFound;
+    private bool _loadFailed;
+    private Guid _loadedId;
+
+    private int PageCount => Math.Max(1, (int)Math.Ceiling((_articles?.TotalCount ?? 0) / (double)PageSize));
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedId == Id)
+        {
+            return;
+        }
+
+        _loadedId = Id;
+        _feed = null;
+        _articles = null;
+        _filter = "All";
+        _page = 1;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _notFound = false;
+        _loadFailed = false;
+        var id = Id;
+        try
+        {
+            using var feedResponse = await Http.GetAsync($"api/feeds/{id}");
+            if (id != Id)
+            {
+                return;
+            }
+
+            if (feedResponse.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                _notFound = true;
+                return;
+            }
+
+            feedResponse.EnsureSuccessStatusCode();
+            _feed = await feedResponse.Content.ReadFromJsonAsync<FeedSummaryDto>();
+            await LoadArticlesAsync();
+        }
+        catch (HttpRequestException)
+        {
+            _loadFailed = true;
+        }
+    }
+
+    private async Task LoadArticlesAsync()
+    {
+        var id = Id;
+        var page = await Http.GetFromJsonAsync<FeedArticlePage>(
+            $"api/feeds/{id}/articles?page={_page}&pageSize={PageSize}&statusFilter={_filter}");
+        if (id == Id)
+        {
+            _articles = page;
+        }
+    }
+
+    private void OnSaved(FeedSummaryDto updated)
+    {
+        _feed = updated;
+        _showEdit = false;
+        Toasts.Show("Changes saved");
+    }
+
+    private void CancelDelete()
+    {
+        _confirmDelete = false;
+        _deleteFailed = false;
+    }
+
+    private async Task DeleteAsync()
+    {
+        _deleting = true;
+        _deleteFailed = false;
+        try
+        {
+            using var response = await Http.DeleteAsync($"api/feeds/{Id}");
+            if (response.IsSuccessStatusCode || response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                Toasts.Show("Feed deleted");
+                Navigation.NavigateTo("");
+                return;
+            }
+            _deleteFailed = true;
+        }
+        catch (HttpRequestException)
+        {
+            _deleteFailed = true;
+        }
+        finally
+        {
+            _deleting = false;
+        }
+    }
+
+    private async Task OnFilterChanged(ChangeEventArgs e)
+    {
+        _filter = e.Value?.ToString() ?? "All";
+        await GoToAsync(1);
+    }
+
+    private async Task GoToAsync(int page)
+    {
+        _page = page;
+        try
+        {
+            await LoadArticlesAsync();
+        }
+        catch (HttpRequestException)
+        {
+            _loadFailed = true;
+        }
+    }
+
+    private static bool IsHttp(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+
+    private static string Display(FeedArticleDto a) => string.IsNullOrWhiteSpace(a.Title) ? "(untitled)" : a.Title;
+
+    private static string DeliveryLabel(string type) => type switch
+    {
+        "DirectContent" => "Direct Content",
+        "UrlScrapeFallback" => "URL Scrape",
+        _ => "–",
+    };
+
+    private static string StatusLabel(FeedArticleDto a) => a.Status switch
+    {
+        "Pushed" => "Pushed",
+        "Failed" => "Failed",
+        "SkippedBacklog" => "Skipped",
+        _ when a.RetryCount > 0 => $"Retrying ({a.RetryCount}/3)",
+        _ => "Pending",
+    };
+
+    private static string StatusClass(FeedArticleDto a) => a.Status switch
+    {
+        "Pushed" => "text-bg-success",
+        "Failed" => "text-bg-danger",
+        "SkippedBacklog" => "text-bg-secondary",
+        _ when a.RetryCount > 0 => "text-bg-warning",
+        _ => "text-bg-info",
+    };
+
+    private static string BadgeClass(string status) => status switch
+    {
+        "Healthy" => "text-bg-success",
+        "Warning" => "text-bg-warning",
+        _ => "text-bg-danger",
+    };
+}

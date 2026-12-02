@@ -339,6 +339,9 @@ namespace RssToInstapaper.Server.Persistence.Migrations
                     b.Property<DateTime>("CreatedUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("DeletedUtc")
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("FallbackToUrlIfContentMissing")
                         .HasColumnType("INTEGER");
 

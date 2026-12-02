@@ -72,3 +72,32 @@ public sealed record FeedSummaryDto
     /// <summary><c>Scheduled</c> means due at the next tick (a manual sync, or a new feed); <c>Syncing</c> means being read now.</summary>
     public FeedSyncState SyncState { get; init; } = FeedSyncState.Idle;
 }
+
+/// <summary>An article tracked for a feed (<c>GET /api/feeds/{id}/articles</c>).</summary>
+public sealed record FeedArticleDto
+{
+    public Guid Id { get; init; }
+    public string Title { get; init; } = string.Empty;
+    public string ArticleUrl { get; init; } = string.Empty;
+    public DateTime PublishedUtc { get; init; }
+
+    /// <summary><c>Pending</c>, <c>Pushed</c>, <c>Failed</c> or <c>SkippedBacklog</c>.</summary>
+    public string Status { get; init; } = string.Empty;
+
+    /// <summary><c>None</c>, <c>DirectContent</c> or <c>UrlScrapeFallback</c>.</summary>
+    public string DeliveryType { get; init; } = string.Empty;
+    public int RetryCount { get; init; }
+    public DateTime? NextRetryUtc { get; init; }
+    public string? LastErrorMessage { get; init; }
+}
+
+public sealed record FeedArticlePage(IReadOnlyList<FeedArticleDto> Items, int TotalCount, int Page, int PageSize);
+
+/// <summary><c>PUT /api/feeds/{id}</c> request. The feed URL and backfill cannot be changed.</summary>
+public sealed record UpdateFeedRequest
+{
+    public string Title { get; init; } = string.Empty;
+    public int PollIntervalMinutes { get; init; } = 60;
+    public bool PreferFeedContent { get; init; }
+    public bool FallbackToUrlIfContentMissing { get; init; } = true;
+}

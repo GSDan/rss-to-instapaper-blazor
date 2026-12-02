@@ -28,6 +28,7 @@ builder.Services.AddScoped(sp => new HttpClient(
 });
 
 builder.Services.AddScoped<ProvisioningState>();
+builder.Services.AddScoped<RssToInstapaper.Client.Feeds.ToastService>();
 
 builder.Services.AddAuthorizationCore();
 builder.Services.AddCascadingAuthenticationState();

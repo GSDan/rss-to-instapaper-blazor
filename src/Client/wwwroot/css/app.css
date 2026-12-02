@@ -140,3 +140,40 @@ code {
 @media (prefers-reduced-motion: reduce) {
     .sync-button .spin { animation-duration: 3s; }
 }
+
+.feed-card {
+    cursor: pointer;
+}
+
+.feed-card:hover {
+    border-color: #4fc3f7;
+}
+
+.feed-title-link {
+    color: inherit;
+    text-decoration: none;
+}
+
+.feed-title-link:hover {
+    text-decoration: underline;
+}
+
+.delete-button {
+    line-height: 0;
+}
+
+.delete-button svg {
+    width: 1.5rem;
+    height: 1.5rem;
+    fill: currentColor;
+}
+
+.icon-button {
+    line-height: 0;
+}
+
+.icon-button svg {
+    width: 1.5rem;
+    height: 1.5rem;
+    fill: currentColor;
+}

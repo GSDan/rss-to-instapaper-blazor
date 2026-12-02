@@ -18,6 +18,10 @@ public static class FeedEndpoints
         app.MapPost("/api/feeds/inspect", InspectAsync).RequireAuthorization();
         app.MapPost("/api/feeds", CreateAsync).RequireAuthorization();
         app.MapGet("/api/feeds", ListAsync).RequireAuthorization();
+        app.MapGet("/api/feeds/{id:guid}", GetAsync).RequireAuthorization();
+        app.MapGet("/api/feeds/{id:guid}/articles", ArticlesAsync).RequireAuthorization();
+        app.MapPut("/api/feeds/{id:guid}", UpdateAsync).RequireAuthorization();
+        app.MapDelete("/api/feeds/{id:guid}", DeleteAsync).RequireAuthorization();
         app.MapPost("/api/feeds/{id:guid}/sync", SyncAsync).RequireAuthorization();
         app.MapGet("/api/feeds/{id:guid}/favicon", FaviconAsync).RequireAuthorization();
         return app;
@@ -56,6 +60,7 @@ public static class FeedEndpoints
         UserManager<ApplicationUser> userManager,
         AppDbContext db,
         TimeProvider clock,
+        FeedSyncTracker tracker,
         HttpContext httpContext,
         CancellationToken ct)
     {
@@ -80,7 +85,11 @@ public static class FeedEndpoints
         }
 
         var url = request.FeedUrl.Trim();
-        if (await db.FeedSubscriptions.AnyAsync(f => f.UserId == user.Id && f.FeedUrl == url, ct))
+        var existing = await db.FeedSubscriptions.IgnoreQueryFilters()
+            .Where(f => f.UserId == user.Id && f.FeedUrl == url)
+            .OrderBy(f => f.DeletedUtc != null).ThenBy(f => f.CreatedUtc)
+            .FirstOrDefaultAsync(ct);
+        if (existing is { DeletedUtc: null })
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]>
             {
@@ -89,6 +98,24 @@ public static class FeedEndpoints
         }
 
         var now = clock.GetUtcNow().UtcDateTime;
+        if (existing is not null)
+        {
+            // Re-adding a deleted feed revives its record (and its article history, so nothing is pushed twice).
+            existing.DeletedUtc = null;
+            existing.Title = title;
+            existing.PollIntervalMinutes = request.PollIntervalMinutes;
+            existing.PreferFeedContent = request.PreferFeedContent;
+            existing.FallbackToUrlIfContentMissing = request.FallbackToUrlIfContentMissing;
+            existing.HealthStatus = FeedHealthStatus.Healthy;
+            existing.LastErrorMessage = null;
+            existing.ConsecutiveFailureCount = 0;
+            existing.NextPollUtc = now;
+            await db.SaveChangesAsync(ct);
+
+            var revived = (await LoadSummariesAsync(db, tracker, clock, user.Id, existing.Id, ct)).Single();
+            return TypedResults.Created($"/api/feeds/{existing.Id}", revived);
+        }
+
         var feed = new FeedSubscription
         {
             UserId = user.Id,
@@ -117,6 +144,135 @@ public static class FeedEndpoints
         }
 
         return TypedResults.Ok(await LoadSummariesAsync(db, tracker, clock, userId, feedId: null, ct));
+    }
+
+    private static async Task<IResult> GetAsync(
+        Guid id, UserManager<ApplicationUser> userManager, AppDbContext db, FeedSyncTracker tracker, TimeProvider clock,
+        HttpContext httpContext, CancellationToken ct)
+    {
+        if (!Guid.TryParse(userManager.GetUserId(httpContext.User), out var userId))
+        {
+            return TypedResults.Unauthorized();
+        }
+
+        var summaries = await LoadSummariesAsync(db, tracker, clock, userId, id, ct);
+        return summaries.Count == 0 ? TypedResults.NotFound() : TypedResults.Ok(summaries[0]);
+    }
+
+    /// <summary>Edits title, poll interval and content options. Only articles ingested from now on use the new content options.</summary>
+    private static async Task<IResult> UpdateAsync(
+        Guid id, UpdateFeedRequest request, UserManager<ApplicationUser> userManager, AppDbContext db,
+        FeedSyncTracker tracker, TimeProvider clock, HttpContext httpContext, CancellationToken ct)
+    {
+        if (!Guid.TryParse(userManager.GetUserId(httpContext.User), out var userId))
+        {
+            return TypedResults.Unauthorized();
+        }
+
+        var feed = await db.FeedSubscriptions.SingleOrDefaultAsync(f => f.Id == id && f.UserId == userId, ct);
+        if (feed is null)
+        {
+            return TypedResults.NotFound(); // also what another user's feed looks like
+        }
+
+        var errors = new Dictionary<string, string[]>();
+        var title = request.Title?.Trim() ?? string.Empty;
+        if (title.Length == 0) errors["title"] = ["Title is required."];
+        else if (title.Length > CreateFeedRequest.MaxTitleLength) errors["title"] = [$"Title must be at most {CreateFeedRequest.MaxTitleLength} characters."];
+        if (request.PollIntervalMinutes is < FeedSubscription.MinPollIntervalMinutes or > FeedSubscription.MaxPollIntervalMinutes)
+        {
+            errors["pollIntervalMinutes"] =
+                [$"Poll interval must be between {FeedSubscription.MinPollIntervalMinutes} and {FeedSubscription.MaxPollIntervalMinutes} minutes."];
+        }
+        if (errors.Count > 0)
+        {
+            return TypedResults.ValidationProblem(errors);
+        }
+
+        feed.Title = title;
+        feed.PollIntervalMinutes = request.PollIntervalMinutes;
+        feed.PreferFeedContent = request.PreferFeedContent;
+        feed.FallbackToUrlIfContentMissing = request.FallbackToUrlIfContentMissing;
+        await db.SaveChangesAsync(ct);
+
+        return TypedResults.Ok((await LoadSummariesAsync(db, tracker, clock, userId, id, ct)).Single());
+    }
+
+    /// <summary>Soft-deletes the feed: hidden and no longer polled. Its article history is kept for a later re-add.</summary>
+    private static async Task<IResult> DeleteAsync(
+        Guid id, UserManager<ApplicationUser> userManager, AppDbContext db, TimeProvider clock,
+        HttpContext httpContext, CancellationToken ct)
+    {
+        if (!Guid.TryParse(userManager.GetUserId(httpContext.User), out var userId))
+        {
+            return TypedResults.Unauthorized();
+        }
+
+        var feed = await db.FeedSubscriptions.SingleOrDefaultAsync(f => f.Id == id && f.UserId == userId, ct);
+        if (feed is null)
+        {
+            return TypedResults.NotFound(); // also what another user's feed looks like
+        }
+
+        feed.DeletedUtc = clock.GetUtcNow().UtcDateTime;
+        await db.SaveChangesAsync(ct);
+        return TypedResults.NoContent();
+    }
+
+    public const int MaxArticlePageSize = 100;
+
+    /// <summary>One page of the feed's articles, newest first. 404 for another user's feed.</summary>
+    private static async Task<IResult> ArticlesAsync(
+        Guid id, UserManager<ApplicationUser> userManager, AppDbContext db, HttpContext httpContext, CancellationToken ct,
+        int page = 1, int pageSize = 20, string? statusFilter = null)
+    {
+        if (!Guid.TryParse(userManager.GetUserId(httpContext.User), out var userId))
+        {
+            return TypedResults.Unauthorized();
+        }
+
+        var errors = new Dictionary<string, string[]>();
+        if (page < 1) errors["page"] = ["Page must be at least 1."];
+        if (pageSize is < 1 or > MaxArticlePageSize) errors["pageSize"] = [$"Page size must be between 1 and {MaxArticlePageSize}."];
+
+        SyncStatus? status = null;
+        if (!string.IsNullOrWhiteSpace(statusFilter) && !statusFilter.Equals("All", StringComparison.OrdinalIgnoreCase))
+        {
+            var name = statusFilter.Equals("Skipped", StringComparison.OrdinalIgnoreCase) ? nameof(SyncStatus.SkippedBacklog) : statusFilter;
+            if (Enum.TryParse<SyncStatus>(name, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed)) status = parsed;
+            else errors["statusFilter"] = ["Use All, Pending, Pushed, Failed or Skipped."];
+        }
+        if (errors.Count > 0)
+        {
+            return TypedResults.ValidationProblem(errors);
+        }
+
+        if (!await db.FeedSubscriptions.AnyAsync(f => f.Id == id && f.UserId == userId, ct))
+        {
+            return TypedResults.NotFound(); // also what another user's feed looks like
+        }
+
+        var query = db.FeedArticles.AsNoTracking()
+            .Where(a => a.FeedSubscriptionId == id && (status == null || a.Status == status));
+        var total = await query.CountAsync(ct);
+        var rows = await query
+            .OrderByDescending(a => a.PublishedUtc).ThenBy(a => a.Id)
+            .Skip((page - 1) * pageSize).Take(pageSize)
+            .ToListAsync(ct);
+
+        var items = rows.Select(a => new FeedArticleDto
+        {
+            Id = a.Id,
+            Title = a.Title,
+            ArticleUrl = a.ArticleUrl,
+            PublishedUtc = a.PublishedUtc,
+            Status = a.Status.ToString(),
+            DeliveryType = a.DeliveryType.ToString(),
+            RetryCount = a.RetryCount,
+            NextRetryUtc = a.NextRetryUtc,
+            LastErrorMessage = a.LastErrorMessage,
+        }).ToList();
+        return TypedResults.Ok(new FeedArticlePage(items, total, page, pageSize));
     }
 
     /// <summary>Schedules the feed to sync at the next tick. A no-op while it is already syncing or already scheduled.</summary>

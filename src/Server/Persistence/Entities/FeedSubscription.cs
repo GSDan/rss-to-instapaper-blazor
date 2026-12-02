@@ -27,5 +27,8 @@ public class FeedSubscription
     public string? LastErrorMessage { get; set; }
     public int ConsecutiveFailureCount { get; set; } = 0;
 
+    /// <summary>Soft delete: a deleted feed is hidden and never polled. Adding the same URL again revives it.</summary>
+    public DateTime? DeletedUtc { get; set; }
+
     public ICollection<FeedArticle> Articles { get; set; } = new List<FeedArticle>();
 }

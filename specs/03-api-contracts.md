@@ -286,7 +286,7 @@ Schedules a manual sync: the feed becomes due, so the worker polls it at its nex
 
 
 ### `PUT /api/feeds/{id}` [Authorize]
-Feed URL and backfill are immutable after creation.
+Feed URL and backfill are immutable after creation. Changing `preferFeedContent` or `fallbackToUrlIfContentMissing` only affects articles ingested afterwards.
 ```json
 // Request
 {
@@ -299,7 +299,9 @@ Feed URL and backfill are immutable after creation.
 ```
 
 ### `DELETE /api/feeds/{id}` [Authorize]
-Deletes the feed and its tracked articles (bookmarks already in Instapaper are untouched). Response: `204 No Content` | `404`.
+Soft-deletes the feed: `DeletedUtc` is set, so it is no longer polled, listed or readable (`404`). Its tracked articles are kept, and bookmarks already in Instapaper are untouched. Response: `204 No Content` | `404`.
+
+`POST /api/feeds` with the URL of a feed the caller deleted revives that record instead of creating one (same `id`, `201 Created`): title, interval and content options come from the request, health and errors are reset, it becomes due for a sync, and its article history is kept so nothing is pushed twice. The original backfill cutoff is kept.
 
 ### `GET /api/feeds/{id}/articles` [Authorize]
 ```json

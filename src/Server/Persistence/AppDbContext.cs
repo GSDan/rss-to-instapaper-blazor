@@ -59,6 +59,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         {
             feed.HasIndex(f => f.NextPollUtc);
             feed.HasIndex(f => f.UserId);
+            feed.HasQueryFilter(f => f.DeletedUtc == null);
 
             feed.HasMany(f => f.Articles)
                 .WithOne(a => a.FeedSubscription)
@@ -70,6 +71,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         {
             article.HasIndex(a => new { a.FeedSubscriptionId, a.ArticleDeduplicationHash }).IsUnique();
             article.HasIndex(a => new { a.Status, a.NextRetryUtc });
+            article.HasQueryFilter(a => a.FeedSubscription.DeletedUtc == null);
         });
     }
 

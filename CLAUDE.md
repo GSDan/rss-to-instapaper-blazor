@@ -21,6 +21,7 @@
 5. **Instapaper Ingestion:** Always target `https://www.instapaper.com/api/2/bookmarks` with a JSON body. Authenticate with `Authorization: Bearer <token>` using the feed owner's decrypted OAuth 2.0 access token (tokens do not expire). Users connect via the OAuth 2.0 authorization code flow (global Client ID/Secret) or by pasting a dashboard-generated access token. Never send the access token to the browser.
 6. **Error Handling:** Branch on HTTP status only, never on Instapaper's error `message`. Transient errors (`429`, `5xx`, network) use the persisted backoff policy: initial push + 3 retries (15m / 60m / 240m, with jitter), then `Failed`. `400` fails the article immediately. `401`/`402`/`403` pause all pushes for that user (articles stay `Pending`). Feeds with retrying or failed articles report `Warning`. See `specs/01-architecture-srs.md` §4.
 7. Always run 'dotnet build --nologo -v quiet' and 'dotnet test --nologo -v quiet' to minimise pollution of the conversation history. 
+8. Always use the native Edit and Write tools for modifying source files rather than attempting shell commands.
 
 ## Common CLI Commands
 - `dotnet build`

@@ -90,6 +90,10 @@
 - Direct link to drill-down view (`/feeds/{id}`).
 - Manual sync button (`Feeds/SyncButton.razor`) at the top right of each card, using inlined Material Symbols icons in light blue: `sync` when idle (enabled), `hourglass_check` when a sync is scheduled (disabled), a spinning `progress_activity` while syncing (disabled). While any feed is not idle, the dashboard re-reads `GET /api/feeds` every 3 seconds so the buttons follow along.
 
+### Toasts
+- `Feeds/ToastService` (scoped) and `Feeds/ToastHost` (in `MainLayout`, bottom right) show a green confirmation for 4 seconds, dismissible. Because the host is in the layout, a toast raised just before navigating survives it.
+- Messages: "Feed added!" (add modal), "Changes saved" (edit modal), "Feed deleted" (after delete, on the dashboard).
+
 ### Add Feed Modal with Live Backfill Preview
 - Feed URL field with on-blur inspection (`POST /api/feeds/inspect`).
 - Interactive backfill configuration:
@@ -113,7 +117,9 @@
   - "Manual Sync" button for on-demand retry of specific items.
 - Status filter (All / Pending / Pushed / Failed / Skipped) and pagination.
 - `Retrying (x/3)` is shown for `Pending` articles with `RetryCount > 0`, along with the next retry time.
-- Feed actions: edit (title, poll interval, content mode, fallback) and delete (with confirmation).
+- Edit is an icon button (Material Symbols `edit`) in the header (`Feeds/EditFeedModal.razor`, `PUT /api/feeds/{id}`). The modal changes title, poll interval and content mode (plus the URL-fallback checkbox when pushing content). Changing the content mode shows "This will only apply to articles synced from now on." Server errors map onto the fields.
+- Delete: see below.
+- Delete is a red icon button (Material Symbols `delete_forever`) in the header. It asks "Delete this feed? Any synced articles will remain in your Instapaper account." and, once confirmed, calls `DELETE /api/feeds/{id}` and returns to the dashboard.
 
 ### Personal Settings (`/settings`)
 - **Instapaper connection card**:

@@ -3,6 +3,8 @@
 @using RssToInstapaper.Client.Forms
 @inject HttpClient Http
 @inject ApiAuthenticationStateProvider Auth
+@inject NavigationManager Navigation
+@inject ToastService Toasts
 @implements IDisposable
 
 <PageTitle>Dashboard - RSS to Instapaper</PageTitle>
@@ -47,14 +49,14 @@ else
         @foreach (var feed in _feeds)
         {
             <div class="col-12 col-lg-6" @key="feed.Id">
-                <div class="card h-100">
+                <div class="card h-100 feed-card" @onclick="() => Open(feed.Id)">
                     <div class="card-body">
                         <div class="d-flex justify-content-between align-items-start gap-2">
                             <div class="d-flex align-items-center gap-2 min-w-0">
                                 <FeedFavicon FeedId="feed.Id" />
-                                <h2 class="h5 card-title mb-0">@feed.Title</h2>
+                                <h2 class="h5 card-title mb-0"><a href="feeds/@feed.Id" class="feed-title-link" @onclick:stopPropagation>@feed.Title</a></h2>
                             </div>
-                            <div class="d-flex align-items-center gap-2">
+                            <div class="d-flex align-items-center gap-2" @onclick:stopPropagation>
                                 <span class="badge @BadgeClass(feed.HealthStatus)">@feed.HealthStatus</span>
                                 <SyncButton State="feed.SyncState" Busy="_requested.Contains(feed.Id)" OnClick="() => RequestSyncAsync(feed.Id)" />
                             </div>
@@ -215,9 +217,12 @@ else
         StartRefreshing();
     }
 
+    private void Open(Guid feedId) => Navigation.NavigateTo($"feeds/{feedId}");
+
     private void OnFeedAdded(FeedSummaryDto feed)
     {
         _feeds?.Add(feed);
+        Toasts.Show("Feed added!");
         _showAdd = false;
         StartRefreshing();
     }

@@ -1,0 +1,125 @@
+@using RssToInstapaper.Client.Forms
+@using RssToInstapaper.Client.Http
+@inject HttpClient Http
+
+<div class="modal-backdrop fade show"></div>
+<div class="modal d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="edit-feed-title" @onkeydown="OnKeyDown">
+    <div class="modal-dialog modal-dialog-scrollable">
+        <div class="modal-content">
+            <EditForm EditContext="_context" OnValidSubmit="SubmitAsync">
+                <DataAnnotationsValidator />
+                <div class="modal-header">
+                    <h2 id="edit-feed-title" class="modal-title h5">Edit feed</h2>
+                    <button type="button" class="btn-close" aria-label="Close" @onclick="Close" disabled="@_submitting"></button>
+                </div>
+                <div class="modal-body">
+                    @foreach (var error in _generalErrors)
+                    {
+                        <div class="alert alert-danger" role="alert">@error</div>
+                    }
+
+                    <div class="mb-3">
+                        <label for="edit-title" class="form-label">Title</label>
+                        <InputText id="edit-title" class="form-control" autocomplete="off" @bind-Value="_model.Title" />
+                        <ValidationMessage For="() => _model.Title" />
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="edit-interval" class="form-label">Check for new articles</label>
+                        <InputSelect id="edit-interval" class="form-select" @bind-Value="_model.PollIntervalMinutes">
+                            @foreach (var (minutes, label) in _model.IntervalOptions())
+                            {
+                                <option value="@minutes">@label</option>
+                            }
+                        </InputSelect>
+                        <ValidationMessage For="() => _model.PollIntervalMinutes" />
+                    </div>
+
+                    <fieldset class="mb-2">
+                        <legend class="form-label fs-6">What to send to Instapaper</legend>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="edit-content-mode" id="edit-mode-url"
+                                   checked="@(!_model.PreferFeedContent)" @onchange="() => _model.PreferFeedContent = false" />
+                            <label class="form-check-label" for="edit-mode-url">Send the URL only (Instapaper fetches the page)</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="edit-content-mode" id="edit-mode-content"
+                                   checked="@_model.PreferFeedContent" @onchange="() => _model.PreferFeedContent = true" />
+                            <label class="form-check-label" for="edit-mode-content">Push the article content from the feed</label>
+                        </div>
+                        @if (_model.PreferFeedContent)
+                        {
+                            <div class="form-check mt-2">
+                                <InputCheckbox id="edit-fallback" class="form-check-input" @bind-Value="_model.FallbackToUrlIfContentMissing" />
+                                <label class="form-check-label" for="edit-fallback">Fall back to URL scrape if full content is missing</label>
+                            </div>
+                        }
+                        @if (_model.PreferFeedContent != Feed.PreferFeedContent)
+                        {
+                            <div class="form-text" role="status">This will only apply to articles synced from now on.</div>
+                        }
+                    </fieldset>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" @onclick="Close" disabled="@_submitting">Cancel</button>
+                    <button type="submit" class="btn btn-primary" disabled="@_submitting">@(_submitting ? "Saving…" : "Save changes")</button>
+                </div>
+            </EditForm>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public FeedSummaryDto Feed { get; set; } = default!;
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<FeedSummaryDto> OnSaved { get; set; }
+
+    private EditFeedModel _model = new();
+    private EditContext _context = default!;
+    private ServerValidation _serverValidation = default!;
+    private readonly List<string> _generalErrors = [];
+    private bool _submitting;
+
+    protected override void OnInitialized()
+    {
+        _model = EditFeedModel.From(Feed);
+        _context = new EditContext(_model);
+        _serverValidation = new ServerValidation(_context, EditFeedModel.ServerFields);
+    }
+
+    private Task Close() => _submitting ? Task.CompletedTask : OnClose.InvokeAsync();
+
+    private Task OnKeyDown(KeyboardEventArgs e) => e.Key == "Escape" ? Close() : Task.CompletedTask;
+
+    private async Task SubmitAsync()
+    {
+        _submitting = true;
+        _generalErrors.Clear();
+        try
+        {
+            using var response = await Http.PutAsJsonAsync($"api/feeds/{Feed.Id}", _model.ToRequest());
+            if (response.IsSuccessStatusCode)
+            {
+                var updated = await response.Content.ReadFromJsonAsync<FeedSummaryDto>();
+                await OnSaved.InvokeAsync(updated);
+                return;
+            }
+
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                _generalErrors.Add("This feed no longer exists.");
+                return;
+            }
+
+            _generalErrors.AddRange(_serverValidation.Apply(await ApiProblem.ReadAsync(response)));
+        }
+        catch (HttpRequestException)
+        {
+            _generalErrors.Add("Could not reach the server. Try again.");
+        }
+        finally
+        {
+            _submitting = false;
+        }
+    }
+}
