@@ -86,7 +86,7 @@ public class ApplicationUser : IdentityUser<Guid>
 public class InviteToken
 {
     public Guid Id { get; set; } = Guid.NewGuid();
-    public string TokenHash { get; set; } = string.Empty; // SHA256 (hex) of plain token string; plain token never stored
+    public string TokenHash { get; set; } = string.Empty; // SHA-256 (lower-case hex) of the plain token "inv_" + base64url(32 CSPRNG bytes); plain token never stored
     public Guid CreatedByUserId { get; set; }
     public ApplicationUser CreatedByUser { get; set; } = null!;
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;

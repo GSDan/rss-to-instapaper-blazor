@@ -75,8 +75,13 @@ Returns `401` (and clears the cookie) if the signed-in user no longer exists.
 ---
 
 ## 2. User & Invite Administration Endpoints
+Implementation: `src/Server/Users/` (`InviteEndpoints`, `UserEndpoints`, `AdminEndpoints`). `[Admin]` = `.RequireAuthorization(AuthorizationPolicies.Admin)`.
 
-### `POST /api/invites` [Authorize(Roles = "Admin")]
+### `POST /api/invites` [Admin]
+Creates a single-use invite for a regular (`User` role) account. Invites never grant admin.
+- The token is `inv_` followed by base64url-encoded 256 random bits from a CSPRNG.
+- Only its SHA-256 (hex) is stored. The plain token appears only in this response.
+- `inviteUrl` carries the token in the URL **fragment**, which browsers never send to the server, so it can't end up in request logs or proxy logs. The client turns it into an absolute link, preferring `publicBaseUrl` over its own origin.
 ```json
 // Request
 {
@@ -84,33 +89,44 @@ Returns `401` (and clears the cookie) if the signed-in user no longer exists.
 }
 // Response: 201 Created
 {
-  "inviteToken": "inv_a8f9d0124c944ebc",
-  "inviteUrl": "/register?token=inv_a8f9d0124c944ebc",
+  "inviteToken": "inv_Raj7x9P8cLucUlfKTzx5RA3XHciY1HtG7ryT95PrvAg",
+  "inviteUrl": "/register#token=inv_Raj7x9P8cLucUlfKTzx5RA3XHciY1HtG7ryT95PrvAg",
   "expiresUtc": "2026-11-18T16:00:00Z"
 }
+// | 400 Bad Request (expiresInDays out of range)
 ```
 
 ### `POST /api/auth/register-with-token` [Anonymous] [RateLimited]
-Consumes the invite (single use) and signs the new user in.
+Consumes the invite (single use) and signs the new user in, issuing a fresh `XSRF-TOKEN` for them.
+- All field errors are returned together. The keys are:
+  - `inviteToken`: unknown, expired or already used (one generic message for all three)
+  - `username`: required or taken; usernames are case-insensitive
+  - `password`: required, or fails the Identity password policy
+- The invite is consumed in the same transaction that creates the user, by a conditional update (`ConsumedUtc IS NULL AND ExpiresUtc > now`). Two concurrent redemptions can't both succeed, and a failed registration leaves the invite usable.
 ```json
 // Request
 {
-  "inviteToken": "inv_a8f9d0124c944ebc",
+  "inviteToken": "inv_Raj7x9P8cLucUlfKTzx5RA3XHciY1HtG7ryT95PrvAg",
   "username": "newuser",
   "password": "Password987!"
 }
-// Response: 201 Created (Set-Cookie) | 400 Bad Request (invalid/expired/consumed token, username taken, weak password)
+// Response: 201 Created (Set-Cookie, Location: /api/auth/me) | 400 Bad Request | 429 Too Many Requests
 ```
 
-### `PUT /api/user/password` [Authorize]
+### `PUT /api/user/password` [Authorize] [RateLimited]
+Rate limited because it verifies a password.
+- On success the security stamp rotates, which ends the user's **other** sessions at their next validation (≤ 5 minutes). The current session's cookie is re-issued so it stays signed in.
+- Error keys:
+  - `currentPassword`: required or incorrect
+  - `newPassword`: required, or fails the password policy
 ```json
 // Request
 { "currentPassword": "old", "newPassword": "new" }
-// Response: 200 OK | 400 Bad Request
+// Response: 200 OK | 400 Bad Request | 429 Too Many Requests
 ```
 
-### `GET /api/admin/users` [Authorize(Roles = "Admin")]
-Never includes feed URLs or titles (tenancy isolation).
+### `GET /api/admin/users` [Admin]
+Never includes feed URLs or titles (tenancy isolation): feeds are only counted. Ordered by creation date.
 ```json
 // Response: 200 OK
 [
@@ -125,26 +141,32 @@ Never includes feed URLs or titles (tenancy isolation).
 ]
 ```
 
-### `GET /api/admin/settings` [Authorize(Roles = "Admin")]
+### `GET /api/admin/settings` [Admin]
 ```json
 // Response: 200 OK (secret is never returned)
 {
   "instapaperClientId": "client_xyz",
   "hasInstapaperClientSecret": true,
   "publicBaseUrl": "https://rss.example.com",
-  "oauthRedirectUri": "https://rss.example.com/api/instapaper/callback" // to register in the Instapaper dashboard
+  "oauthRedirectUri": "https://rss.example.com/api/instapaper/callback" // null without publicBaseUrl
 }
 ```
 
-### `PUT /api/admin/settings` [Authorize(Roles = "Admin")]
+### `PUT /api/admin/settings` [Admin]
+Field rules:
+- `instapaperClientId`: blank **disables OAuth** and clears the stored secret.
+- `instapaperClientSecret`: null or blank keeps the stored secret. A new value is encrypted before storage.
+- An ID requires a secret: either one already stored or one in the request. A secret without an ID is rejected.
+- `publicBaseUrl`: blank clears it. Otherwise it is normalised and validated like bootstrap (bare http(s) origin; `RssToInstapaper.Shared.Contracts.PublicBaseUrl`).
+- Nothing is changed when validation fails.
 ```json
-// Request: null / omitted instapaperClientSecret keeps the existing secret
+// Request
 {
   "instapaperClientId": "client_xyz",
   "instapaperClientSecret": "new_secret",
   "publicBaseUrl": "https://rss.example.com"
 }
-// Response: 200 OK | 400 Bad Request
+// Response: 200 OK with the updated settings (same shape as GET) | 400 Bad Request
 ```
 
 ---

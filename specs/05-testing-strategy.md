@@ -103,3 +103,15 @@ UI logic is kept in plain classes so it can be unit-tested with the standard sta
   2. `Login_IsRateLimitedPerClientIp_WithRetryAfter` (partitioned by the forwarded client IP); `Bootstrap_IsRateLimited`.
   3. `EveryResponse_CarriesSecurityHeaders` (SPA, API and `/healthz`).
 - **Browser verification:** the setup and login flows have also been driven end-to-end in headless Chrome over the DevTools protocol. This is not yet automated in CI.
+
+### Module K: Users, Invites & Admin (WebApplicationFactory)
+- **Class:** `UserManagementTests`
+  1. `CreateInvite_AsAdmin_ReturnsOneTimeTokenAndStoresOnlyItsHash`: 256-bit `inv_` token, fragment URL, expiry, and only the hash is stored. `CreateInvite_TokensAreUnique`; `CreateInvite_ExpiryOutOfRange_Returns400` (0, 31).
+  2. `Register_ValidInvite_CreatesUserSignsInAndConsumesInvite`: the new user has the `User` role and the invite records `ConsumedByUserId`. `Register_RotatesAntiforgeryToken_SoTheNextMutationWorks`.
+  3. `RegisterWithToken_ExpiredOrConsumedToken_Returns400`: consumed, expired and unknown tokens, all on the `inviteToken` key, with no user created.
+  4. `Register_ReportsAllFieldErrorsAtOnce`; `Register_UsernameTaken_Returns400_AndLeavesTheInviteUsable` (case-insensitive); `Register_WeakPassword_Returns400_AndLeavesTheInviteUsable`.
+  5. `ChangePassword_Valid_ChangesItAndKeepsThisSession`; `ChangePassword_EndsTheUsersOtherSessions` (stamp interval set to zero); wrong-current and weak-new map to their fields; anonymous gets `401`.
+  6. `AdminRoutes_NonAdmin_Returns403` (users, settings GET/PUT, invites); `AdminRoutes_Anonymous_Returns401`.
+  7. `ListUsers_ReportsFeedCountsWithoutExposingFeeds`: the raw JSON contains no feed titles or URLs.
+  8. Settings: a round trip never returns the secret; an omitted secret keeps the stored one; a blank Client ID disables OAuth and clears the secret; invalid combinations return `400` and change nothing.
+- **Class:** `UserFormsTests` (client, Module I): `InviteLinks` round-trip and fragment-only parsing; `InviteLinkBuilder` prefers `PublicBaseUrl`; register, change-password and admin-settings form rules; `ServerValidation` field mapping and clear-on-edit.

@@ -6,7 +6,7 @@
 |---|---|---|
 | `/setup` | Anonymous (Unprovisioned only) | First-run setup wizard: Seeds admin user and (optionally) global Instapaper OAuth Client ID/Secret and Public Base URL. |
 | `/login` | Anonymous | Cookie authentication form. |
-| `/register` | Anonymous | Invite token acceptance and user account registration. |
+| `/register` | Anonymous | Invite token acceptance and user account registration. Opened via `/register#token=inv_…` (token in the fragment). |
 | `/` | Authorize | High-level feed dashboard showing cards with health status, statistics, and sync schedules. |
 | `/settings` | Authorize | Personal settings: Instapaper connection (OAuth connect or pasted token), password change. |
 | `/admin` | Authorize (Admin only) | Invite generation, user list, and global application configuration (Instapaper Client ID/Secret, Public Base URL). |
@@ -120,9 +120,30 @@
     - **Connect Instapaper** button (full-page navigation to `/api/instapaper/connect`), shown only when `instapaperOAuthAvailable` is true. Note shown: "Only works for accounts allowed by this Instapaper app (Owner Only apps: the app owner only)."
     - **Paste an access token** field (masked) with a short how-to (Instapaper developer dashboard → Applications → Generate access token).
   - Handles `?instapaper=connected` / `?instapaper=error&reason=…` query parameters with a success/error toast.
-- **Change password** form (current, new, confirm).
+- **Change password** form (current, new, confirm) via `PUT /api/user/password`:
+  - Server errors are shown on their fields (`ServerValidation`); a wrong current password appears on the "Current password" input.
+  - On success, a confirmation is shown and the form is cleared, so no passwords are kept in memory.
+  - A note explains that other signed-in devices are signed out within a few minutes.
+
+### Register (`/register`)
+- `Pages/Register.razor`, `CenteredLayout`, `[AllowAnonymous]`.
+- Reads the invite token from the URL fragment (`InviteLinks.TryReadToken`). Without one, it shows "invite link incomplete" instead of the form.
+- Fields: Username, Password and confirmation, plus the password-policy hint.
+- Outcomes:
+  - `201`: await `Auth.Refresh()`, then go to the dashboard, signed in as the new user.
+  - `400`: field errors are shown on their inputs. The `inviteToken` error has no input, so it appears as an alert.
+  - `429` and anti-forgery failures are handled as on the login page.
 
 ### Admin (`/admin`)
-- **Invites**: expiry selector (1–30 days), generate button, one-time display of the full invite URL with copy button.
-- **Users**: table of username, role, created date, Instapaper connected (yes/no), feed count. No feed details.
-- **Instapaper OAuth app**: Client ID, Client Secret (write-only; shows "configured"), Public Base URL, and the read-only redirect URI to register with Instapaper.
+- `Pages/Admin.razor`, `[Authorize(Roles = "Admin")]`. Its nav link is only rendered for admins, and non-admins who open the URL see "Not allowed". Access is enforced by the API either way.
+- **Invites:**
+  - An expiry input (1–30 days, default 7) and a generate button.
+  - The full invite URL is displayed **once**, built from `PublicBaseUrl` when configured (what invitees can reach), otherwise from the current origin.
+  - A copy button uses the Clipboard API (`wwwroot/js/clipboard.js`). Over plain HTTP, where that API is unavailable, the button says to copy manually from the read-only field.
+- **Users:** a table of username, role, created date, Instapaper connected (yes/no) and feed count. No feed details are shown.
+- **Instapaper OAuth app:**
+  - Client ID.
+  - Client Secret: write-only. A placeholder shows "Configured – leave blank to keep", and the input is cleared after saving.
+  - Public Base URL, with a live preview of the redirect URI to register with Instapaper.
+  - Clearing the Client ID turns OAuth off.
+  - Server errors are mapped onto the fields.

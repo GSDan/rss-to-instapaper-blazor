@@ -1,0 +1,106 @@
+using System.ComponentModel.DataAnnotations;
+using RssToInstapaper.Shared.Contracts;
+
+namespace RssToInstapaper.Client.Forms;
+
+/// <summary><c>/register</c> form. The invite token comes from the URL fragment, not an input.</summary>
+public sealed class RegisterModel
+{
+    public static readonly IReadOnlyDictionary<string, string> ServerFields = new Dictionary<string, string>
+    {
+        ["username"] = nameof(Username),
+        ["password"] = nameof(Password),
+        // "inviteToken" deliberately unmapped: there is no input for it, so it is shown as a general alert.
+    };
+
+    [Required(ErrorMessage = "Username is required.")]
+    public string Username { get; set; } = string.Empty;
+
+    [Required(ErrorMessage = "Password is required.")]
+    public string Password { get; set; } = string.Empty;
+
+    [Compare(nameof(Password), ErrorMessage = "Passwords do not match.")]
+    public string ConfirmPassword { get; set; } = string.Empty;
+
+    public RegisterRequest ToRequest(string inviteToken) =>
+        new() { InviteToken = inviteToken, Username = Username.Trim(), Password = Password };
+}
+
+/// <summary>Change-password form on <c>/settings</c>.</summary>
+public sealed class ChangePasswordModel
+{
+    public static readonly IReadOnlyDictionary<string, string> ServerFields = new Dictionary<string, string>
+    {
+        ["currentPassword"] = nameof(CurrentPassword),
+        ["newPassword"] = nameof(NewPassword),
+    };
+
+    [Required(ErrorMessage = "Current password is required.")]
+    public string CurrentPassword { get; set; } = string.Empty;
+
+    [Required(ErrorMessage = "New password is required.")]
+    public string NewPassword { get; set; } = string.Empty;
+
+    [Compare(nameof(NewPassword), ErrorMessage = "Passwords do not match.")]
+    public string ConfirmPassword { get; set; } = string.Empty;
+
+    public ChangePasswordRequest ToRequest() => new() { CurrentPassword = CurrentPassword, NewPassword = NewPassword };
+}
+
+/// <summary>Instapaper OAuth app form on <c>/admin</c>. The secret is write-only: blank keeps the stored one.</summary>
+public sealed class AdminSettingsModel
+{
+    public static readonly IReadOnlyDictionary<string, string> ServerFields = new Dictionary<string, string>
+    {
+        ["instapaperClientId"] = nameof(InstapaperClientId),
+        ["instapaperClientSecret"] = nameof(InstapaperClientSecret),
+        ["publicBaseUrl"] = nameof(PublicBaseUrl),
+    };
+
+    public string? InstapaperClientId { get; set; }
+
+    /// <summary>New secret, or blank to keep the stored one.</summary>
+    public string? InstapaperClientSecret { get; set; }
+
+    [CustomValidation(typeof(AdminSettingsModel), nameof(ValidatePublicBaseUrl))]
+    public string? PublicBaseUrl { get; set; }
+
+    /// <summary>Whether a secret is already stored (from the server); drives the "leave blank to keep" hint.</summary>
+    public bool HasStoredSecret { get; private set; }
+
+    public string? RedirectUriPreview =>
+        Shared.Contracts.PublicBaseUrl.TryNormalize(PublicBaseUrl, out var origin) ? Shared.Contracts.PublicBaseUrl.RedirectUri(origin) : null;
+
+    public static AdminSettingsModel From(AdminSettingsResponse settings) => new()
+    {
+        InstapaperClientId = settings.InstapaperClientId,
+        PublicBaseUrl = settings.PublicBaseUrl,
+        HasStoredSecret = settings.HasInstapaperClientSecret,
+    };
+
+    public UpdateAdminSettingsRequest ToRequest() => new()
+    {
+        InstapaperClientId = InstapaperClientId,
+        InstapaperClientSecret = string.IsNullOrWhiteSpace(InstapaperClientSecret) ? null : InstapaperClientSecret,
+        PublicBaseUrl = PublicBaseUrl,
+    };
+
+    public static ValidationResult? ValidatePublicBaseUrl(string? value, ValidationContext context) =>
+        string.IsNullOrWhiteSpace(value) || Shared.Contracts.PublicBaseUrl.TryNormalize(value, out _)
+            ? ValidationResult.Success
+            : new ValidationResult(Shared.Contracts.PublicBaseUrl.ValidationMessage, context.MemberName is { } m ? [m] : []);
+}
+
+/// <summary>Builds the absolute invite link the admin hands out.</summary>
+public static class InviteLinkBuilder
+{
+    /// <summary>
+    /// Prefers the configured public base URL (what invitees can reach) over the admin's current origin
+    /// (which may be a LAN address).
+    /// </summary>
+    public static string Absolute(string relativeInviteUrl, string? publicBaseUrl, string currentBaseUri)
+    {
+        var origin = PublicBaseUrl.TryNormalize(publicBaseUrl, out var configured) ? configured : currentBaseUri.TrimEnd('/');
+        return origin + relativeInviteUrl;
+    }
+}

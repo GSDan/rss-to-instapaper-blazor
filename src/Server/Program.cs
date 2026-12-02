@@ -4,6 +4,7 @@ using RssToInstapaper.Server.Identity;
 using RssToInstapaper.Server.Persistence;
 using RssToInstapaper.Server.Provisioning;
 using RssToInstapaper.Server.Security;
+using RssToInstapaper.Server.Users;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -15,6 +16,7 @@ builder.Services.AddAppIdentity();
 builder.Services.AddApiAntiforgery();
 builder.Services.AddAuthRateLimiting(builder.Configuration);
 builder.Services.AddSingleton<ISystemStateService, SystemStateService>();
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks();
 
@@ -55,6 +57,9 @@ app.MapHealthChecks("/healthz").AllowAnonymous();
 
 app.MapBootstrapEndpoints();
 app.MapAuthEndpoints();
+app.MapInviteEndpoints();
+app.MapUserEndpoints();
+app.MapAdminEndpoints();
 
 // Unknown API routes must 404 rather than fall through to the SPA.
 app.Map("/api/{**path}", () => Results.NotFound()).AllowAnonymous();

@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Identity;
+using RssToInstapaper.Server.Identity;
 using RssToInstapaper.Shared.Contracts;
 
 namespace RssToInstapaper.Server.Provisioning;
@@ -53,39 +54,20 @@ internal static class BootstrapRequestValidator
             publicBaseUrl = NormalizePublicBaseUrl(rawUrl);
             if (publicBaseUrl is null)
             {
-                errors[PublicBaseUrl] =
-                    ["Public base URL must be an absolute http(s) origin such as https://rss.example.com, with no path, query or fragment."];
+                errors[PublicBaseUrl] = [Shared.Contracts.PublicBaseUrl.ValidationMessage];
             }
         }
 
         return (new NormalizedSettings(username, clientId, clientSecret, publicBaseUrl), errors);
     }
 
-    /// <summary>
-    /// Returns the origin without a trailing slash (e.g. <c>https://rss.example.com:8443</c>), or null if invalid.
-    /// The OAuth redirect URI is built as <c>{PublicBaseUrl}/api/instapaper/callback</c>, and the app is served
-    /// from the root, so a path component would produce a broken redirect URI.
-    /// </summary>
-    internal static string? NormalizePublicBaseUrl(string value)
-    {
-        if (!Uri.TryCreate(value.Trim(), UriKind.Absolute, out var uri)
-            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
-            || !string.IsNullOrEmpty(uri.UserInfo)
-            || uri.AbsolutePath != "/"
-            || !string.IsNullOrEmpty(uri.Query)
-            || !string.IsNullOrEmpty(uri.Fragment))
-        {
-            return null;
-        }
-
-        return uri.GetLeftPart(UriPartial.Authority);
-    }
+    /// <summary>The origin without a trailing slash, or null if invalid (see <see cref="Shared.Contracts.PublicBaseUrl"/>).</summary>
+    internal static string? NormalizePublicBaseUrl(string value) =>
+        Shared.Contracts.PublicBaseUrl.TryNormalize(value, out var origin) ? origin : null;
 
     /// <summary>Routes Identity's user/password errors to the request field they concern.</summary>
     public static Dictionary<string, string[]> MapIdentityErrors(IEnumerable<IdentityError> identityErrors) =>
-        identityErrors
-            .GroupBy(e => e.Code.StartsWith("Password", StringComparison.Ordinal) ? AdminPassword : AdminUsername)
-            .ToDictionary(g => g.Key, g => g.Select(e => e.Description).ToArray());
+        IdentityErrors.ToFieldErrors(identityErrors, usernameField: AdminUsername, passwordField: AdminPassword);
 
     private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

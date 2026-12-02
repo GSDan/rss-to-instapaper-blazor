@@ -9,8 +9,6 @@ namespace RssToInstapaper.Client.Provisioning;
 /// </summary>
 public sealed class SetupModel
 {
-    public const string CallbackPath = "/api/instapaper/callback";
-
     [Required(ErrorMessage = "Admin username is required.")]
     [Display(Name = "Admin username")]
     public string AdminUsername { get; set; } = string.Empty;
@@ -46,7 +44,7 @@ public sealed class SetupModel
     /// (the server normalises the URL the same way), or null if the input isn't a usable origin.
     /// </summary>
     public string? RedirectUriPreview =>
-        TryGetOrigin(PublicBaseUrl, out var origin) ? origin + CallbackPath : null;
+        TryGetOrigin(PublicBaseUrl, out var origin) ? Shared.Contracts.PublicBaseUrl.RedirectUri(origin) : null;
 
     public BootstrapRequest ToRequest() => new()
     {
@@ -94,23 +92,9 @@ public sealed class SetupModel
         ["publicBaseUrl"] = nameof(PublicBaseUrl),
     };
 
-    private static bool TryGetOrigin(string? value, out string origin)
-    {
-        origin = string.Empty;
-        if (string.IsNullOrWhiteSpace(value)
-            || !Uri.TryCreate(value.Trim(), UriKind.Absolute, out var uri)
-            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
-            || !string.IsNullOrEmpty(uri.UserInfo)
-            || uri.AbsolutePath != "/"
-            || !string.IsNullOrEmpty(uri.Query)
-            || !string.IsNullOrEmpty(uri.Fragment))
-        {
-            return false;
-        }
-
-        origin = uri.GetLeftPart(UriPartial.Authority);
-        return true;
-    }
+    // Same rule the server applies (shared implementation).
+    private static bool TryGetOrigin(string? value, out string origin) =>
+        Shared.Contracts.PublicBaseUrl.TryNormalize(value, out origin);
 
     private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }

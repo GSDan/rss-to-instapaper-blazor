@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Identity;
+using RssToInstapaper.Server.Identity;
 using RssToInstapaper.Server.Persistence;
 using RssToInstapaper.Server.Persistence.Entities;
 using RssToInstapaper.Server.Security;
@@ -45,14 +46,8 @@ public static class BootstrapEndpoints
         // Run Identity's password rules now so the wizard gets every field error in one response.
         if (!string.IsNullOrEmpty(request.AdminPassword))
         {
-            foreach (var validator in userManager.PasswordValidators)
-            {
-                var result = await validator.ValidateAsync(userManager, admin, request.AdminPassword);
-                foreach (var (field, messages) in BootstrapRequestValidator.MapIdentityErrors(result.Errors))
-                {
-                    errors[field] = [.. errors.GetValueOrDefault(field, []), .. messages];
-                }
-            }
+            await IdentityErrors.AddPasswordErrorsAsync(
+                errors, userManager, admin, request.AdminPassword, BootstrapRequestValidator.AdminPassword);
         }
 
         if (errors.Count > 0)

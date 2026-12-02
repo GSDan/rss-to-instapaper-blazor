@@ -1,0 +1,283 @@
+@page "/admin"
+@attribute [Authorize(Roles = Roles.Admin)]
+@using System.Globalization
+@using RssToInstapaper.Client.Forms
+@using RssToInstapaper.Client.Http
+@using RssToInstapaper.Shared.Contracts
+@inject HttpClient Http
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<PageTitle>Admin - RSS to Instapaper</PageTitle>
+
+<h1 class="h3 mb-4">Admin</h1>
+
+@if (_loadError is not null)
+{
+    <div class="alert alert-danger" role="alert">@_loadError</div>
+}
+
+@* ---------------------------------------------------------------- Invites *@
+<section class="card mb-4" aria-labelledby="invites-heading">
+    <div class="card-body">
+        <h2 id="invites-heading" class="h5 card-title">Invite a user</h2>
+        <p class="text-muted small">Each link works once and creates a regular (non-admin) account.</p>
+
+        <div class="d-flex flex-wrap align-items-end gap-2 mb-3">
+            <div>
+                <label for="invite-days" class="form-label">Expires after (days)</label>
+                <input id="invite-days" type="number" class="form-control" style="width: 8rem"
+                       min="@CreateInviteRequest.MinDays" max="@CreateInviteRequest.MaxDays" @bind="_inviteDays" />
+            </div>
+            <button type="button" class="btn btn-primary" @onclick="CreateInviteAsync" disabled="@_creatingInvite">
+                @(_creatingInvite ? "Generating…" : "Generate invite link")
+            </button>
+        </div>
+
+        @if (_inviteError is not null)
+        {
+            <div class="alert alert-danger" role="alert">@_inviteError</div>
+        }
+
+        @if (_inviteLink is not null)
+        {
+            <div class="alert alert-info mb-0" role="status">
+                <p class="mb-2">
+                    Send this link to the new user. <strong>It is shown only once</strong> and expires
+                    @_inviteExpires?.ToLocalTime().ToString("f", CultureInfo.CurrentCulture).
+                </p>
+                <div class="input-group">
+                    <input id="invite-link" class="form-control font-monospace" readonly value="@_inviteLink"
+                           aria-label="Invite link" onfocus="this.select()" />
+                    <button type="button" class="btn btn-outline-secondary" @onclick="CopyInviteAsync">@_copyLabel</button>
+                </div>
+            </div>
+        }
+    </div>
+</section>
+
+@* ---------------------------------------------------------------- Users *@
+<section class="card mb-4" aria-labelledby="users-heading">
+    <div class="card-body">
+        <h2 id="users-heading" class="h5 card-title">Users</h2>
+
+        @if (_users is null)
+        {
+            <p class="text-muted">Loading…</p>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th scope="col">Username</th>
+                            <th scope="col">Role</th>
+                            <th scope="col">Created</th>
+                            <th scope="col">Instapaper</th>
+                            <th scope="col" class="text-end">Feeds</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var user in _users)
+                        {
+                            <tr>
+                                <td>@user.Username</td>
+                                <td>@user.Role</td>
+                                <td>@user.CreatedUtc.ToLocalTime().ToString("d", CultureInfo.CurrentCulture)</td>
+                                <td>@(user.HasInstapaperCredentials ? "Connected" : "Not connected")</td>
+                                <td class="text-end">@user.FeedCount</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</section>
+
+@* ---------------------------------------------------------------- Instapaper OAuth app *@
+<section class="card mb-4" aria-labelledby="oauth-heading">
+    <div class="card-body">
+        <h2 id="oauth-heading" class="h5 card-title">Instapaper OAuth app</h2>
+        <p class="text-muted small">
+            Enables the "Connect Instapaper" button for users. Without it, users can still paste an access token.
+            Clear the Client ID to turn it off.
+        </p>
+
+        @if (_settingsModel is not null)
+        {
+            <EditForm EditContext="_settingsContext" OnValidSubmit="SaveSettingsAsync">
+                <DataAnnotationsValidator />
+
+                @if (_settingsSaved)
+                {
+                    <div class="alert alert-success" role="status">Settings saved.</div>
+                }
+                @foreach (var error in _settingsErrors)
+                {
+                    <div class="alert alert-danger" role="alert">@error</div>
+                }
+
+                <fieldset disabled="@_savingSettings" style="max-width: 36rem">
+                    <div class="mb-3">
+                        <label for="client-id" class="form-label">Client ID</label>
+                        <InputText id="client-id" class="form-control" autocomplete="off" spellcheck="false"
+                                   @bind-Value="_settingsModel.InstapaperClientId" />
+                        <ValidationMessage For="() => _settingsModel.InstapaperClientId" />
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="client-secret" class="form-label">Client secret</label>
+                        <InputText id="client-secret" type="password" class="form-control" autocomplete="off"
+                                   placeholder="@(_settingsModel.HasStoredSecret ? "Configured – leave blank to keep" : "")"
+                                   @bind-Value="_settingsModel.InstapaperClientSecret" />
+                        <div class="form-text">Write-only: the stored secret is never shown.</div>
+                        <ValidationMessage For="() => _settingsModel.InstapaperClientSecret" />
+                    </div>
+
+                    <div class="mb-2">
+                        <label for="public-base-url" class="form-label">Public base URL</label>
+                        <input id="public-base-url" class="form-control @_settingsContext.FieldCssClass(() => _settingsModel.PublicBaseUrl)"
+                               inputmode="url" spellcheck="false" placeholder="https://rss.example.com"
+                               value="@_settingsModel.PublicBaseUrl" @oninput="OnPublicBaseUrlInput" />
+                        <ValidationMessage For="() => _settingsModel.PublicBaseUrl" />
+                    </div>
+                    <div class="form-text mb-3">
+                        @if (_settingsModel.RedirectUriPreview is { } redirectUri)
+                        {
+                            <span>Redirect URI to register with Instapaper:</span>
+                            <code class="d-block mt-1 user-select-all">@redirectUri</code>
+                        }
+                        else
+                        {
+                            <span>Also used to build invite links. Leave blank if the app isn't reachable from outside.</span>
+                        }
+                    </div>
+
+                    <button type="submit" class="btn btn-primary">@(_savingSettings ? "Saving…" : "Save")</button>
+                </fieldset>
+            </EditForm>
+        }
+    </div>
+</section>
+
+@code {
+    private string? _loadError;
+
+    // Invites
+    private int _inviteDays = CreateInviteRequest.DefaultDays;
+    private bool _creatingInvite;
+    private string? _inviteLink;
+    private DateTime? _inviteExpires;
+    private string? _inviteError;
+    private string _copyLabel = "Copy";
+
+    // Users
+    private List<AdminUserResponse>? _users;
+
+    // Settings
+    private AdminSettingsResponse? _settings;
+    private AdminSettingsModel? _settingsModel;
+    private EditContext _settingsContext = default!;
+    private ServerValidation _settingsValidation = default!;
+    private readonly List<string> _settingsErrors = [];
+    private bool _savingSettings;
+    private bool _settingsSaved;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var users = Http.GetFromJsonAsync<List<AdminUserResponse>>("api/admin/users");
+            var settings = Http.GetFromJsonAsync<AdminSettingsResponse>("api/admin/settings");
+            _users = await users;
+            ApplySettings((await settings)!);
+        }
+        catch (HttpRequestException ex)
+        {
+            _loadError = $"Could not load admin data ({ex.Message}).";
+        }
+    }
+
+    private void ApplySettings(AdminSettingsResponse settings)
+    {
+        _settings = settings;
+        _settingsModel = AdminSettingsModel.From(settings);
+        _settingsContext = new EditContext(_settingsModel);
+        _settingsValidation = new ServerValidation(_settingsContext, AdminSettingsModel.ServerFields);
+    }
+
+    private async Task CreateInviteAsync()
+    {
+        _creatingInvite = true;
+        _inviteError = null;
+        _inviteLink = null;
+        _copyLabel = "Copy";
+
+        try
+        {
+            using var response = await Http.PostAsJsonAsync("api/invites", new CreateInviteRequest { ExpiresInDays = _inviteDays });
+            if (!response.IsSuccessStatusCode)
+            {
+                var problem = await ApiProblem.ReadAsync(response);
+                _inviteError = problem.Errors.Values.SelectMany(m => m).FirstOrDefault() ?? problem.Title ?? "Could not create the invite.";
+                return;
+            }
+
+            var invite = (await response.Content.ReadFromJsonAsync<CreateInviteResponse>())!;
+            _inviteLink = InviteLinkBuilder.Absolute(invite.InviteUrl, _settings?.PublicBaseUrl, Navigation.BaseUri);
+            _inviteExpires = invite.ExpiresUtc;
+        }
+        catch (HttpRequestException)
+        {
+            _inviteError = "Could not reach the server. Try again.";
+        }
+        finally
+        {
+            _creatingInvite = false;
+        }
+    }
+
+    private async Task CopyInviteAsync()
+    {
+        var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/clipboard.js");
+        var copied = await module.InvokeAsync<bool>("copyText", _inviteLink);
+        // The Clipboard API needs HTTPS (or localhost); over plain HTTP the field is selectable instead.
+        _copyLabel = copied ? "Copied" : "Select & copy manually";
+    }
+
+    private void OnPublicBaseUrlInput(ChangeEventArgs e)
+    {
+        _settingsModel!.PublicBaseUrl = e.Value?.ToString();
+        _settingsContext.NotifyFieldChanged(_settingsContext.Field(nameof(AdminSettingsModel.PublicBaseUrl)));
+    }
+
+    private async Task SaveSettingsAsync()
+    {
+        _savingSettings = true;
+        _settingsSaved = false;
+        _settingsErrors.Clear();
+
+        try
+        {
+            using var response = await Http.PutAsJsonAsync("api/admin/settings", _settingsModel!.ToRequest());
+            if (response.IsSuccessStatusCode)
+            {
+                ApplySettings((await response.Content.ReadFromJsonAsync<AdminSettingsResponse>())!); // clears the secret input
+                _settingsSaved = true;
+                return;
+            }
+
+            _settingsErrors.AddRange(_settingsValidation.Apply(await ApiProblem.ReadAsync(response)));
+        }
+        catch (HttpRequestException)
+        {
+            _settingsErrors.Add("Could not reach the server. Try again.");
+        }
+        finally
+        {
+            _savingSettings = false;
+        }
+    }
+}

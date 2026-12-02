@@ -66,7 +66,7 @@ The application is structured as a single-container, self-hosted appliance imple
 
 ### Credential Protection
 - **Account lockout:** 5 consecutive failed passwords lock the account for 15 minutes, and a locked account fails even with the correct password. A successful sign-in resets the count.
-- **Per-IP rate limiting:** credential endpoints (`POST /api/auth/login`, `POST /api/bootstrap`, and later `POST /api/auth/register-with-token`) allow 10 attempts per client IP per minute. This is configurable under `Security:AuthRateLimit` (`PermitLimit`, `Window`). Excess requests get `429` with `Retry-After`. Lockout stops guessing against one account; the rate limit stops one client spraying passwords across many accounts.
+- **Per-IP rate limiting:** credential endpoints (`POST /api/auth/login`, `POST /api/bootstrap`, `POST /api/auth/register-with-token` and `PUT /api/user/password`) allow 10 attempts per client IP per minute. This is configurable under `Security:AuthRateLimit` (`PermitLimit`, `Window`). Excess requests get `429` with `Retry-After`. Lockout stops guessing against one account; the rate limit stops one client spraying passwords across many accounts.
 - **No account enumeration:**
   - Unknown username, wrong password and locked account all return the same `401` body.
   - For unknown usernames the server still runs a PBKDF2 verification against a dummy hash, so response timing matches a real check.
