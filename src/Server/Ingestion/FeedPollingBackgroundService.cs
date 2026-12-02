@@ -53,9 +53,23 @@ public sealed class FeedPollingBackgroundService(
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             dueFeeds = await db.FeedSubscriptions.Where(f => f.NextPollUtc <= now).Select(f => f.Id).ToListAsync(ct);
         }
+        // A feed counts as syncing until its articles are pushed and its health refreshed too, so the dashboard
+        // sees the new timestamps, counts and badge together.
+        var syncing = dueFeeds.Select(syncTracker.Begin).ToList();
+        try
+        {
+            await PollPushAndRefreshAsync(dueFeeds, now, ct);
+        }
+        finally
+        {
+            syncing.ForEach(s => s.Dispose());
+        }
+    }
+
+    private async Task PollPushAndRefreshAsync(List<Guid> dueFeeds, DateTime now, CancellationToken ct)
+    {
         await RunBoundedAsync(dueFeeds, async (sp, id, token) =>
         {
-            using var _ = syncTracker.Begin(id);
             await sp.GetRequiredService<FeedPoller>().PollAsync(id, token);
         }, ct);
 

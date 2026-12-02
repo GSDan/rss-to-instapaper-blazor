@@ -28,8 +28,8 @@ public sealed class FeedPollingBackgroundServiceTests : IngestionTestBase
         return services.BuildServiceProvider();
     }
 
-    private FeedPollingBackgroundService NewService(ServiceProvider sp) =>
-        new(sp.GetRequiredService<IServiceScopeFactory>(), new FeedSyncTracker(), Clock, Microsoft.Extensions.Options.Options.Create(Options),
+    private FeedPollingBackgroundService NewService(ServiceProvider sp, FeedSyncTracker? tracker = null) =>
+        new(sp.GetRequiredService<IServiceScopeFactory>(), tracker ?? new FeedSyncTracker(), Clock, Microsoft.Extensions.Options.Options.Create(Options),
             NullLogger<FeedPollingBackgroundService>.Instance);
 
     [Fact]
@@ -55,6 +55,26 @@ public sealed class FeedPollingBackgroundServiceTests : IngestionTestBase
         Clock.Advance(TimeSpan.FromMinutes(61));
         await service.RunTickAsync(default);
         await Fetcher.ReceivedWithAnyArgs(1).FetchAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task Tick_KeepsTheFeedSyncing_UntilItsArticlesAreAlsoPushed()
+    {
+        FeedReturns(new FeedItemInfo { Id = "a", Link = "https://blog.example.com/a", Title = "A", PublishedUtc = Start.AddDays(-1) });
+        var tracker = new FeedSyncTracker();
+        var feedId = (await NewDb().FeedSubscriptions.SingleAsync()).Id;
+        var syncingDuringPush = false;
+        Bookmarks.AddAsync(default!, default!, default).ReturnsForAnyArgs(_ =>
+        {
+            syncingDuringPush = tracker.IsSyncing(feedId);
+            return Task.FromResult<long?>(1);
+        });
+        await using var sp = BuildServices();
+
+        await NewService(sp, tracker).RunTickAsync(default);
+
+        syncingDuringPush.Should().BeTrue();
+        tracker.IsSyncing(feedId).Should().BeFalse("the scope ends with the tick");
     }
 
     [Fact]

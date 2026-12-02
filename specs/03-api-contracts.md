@@ -282,7 +282,7 @@ The favicon of the site that hosts the feed. Response: `200 OK` with the image (
 ### `POST /api/feeds/{id}/sync` [Authorize]
 Schedules a manual sync: the feed becomes due, so the worker polls it at its next tick (within a minute). Does nothing while the feed is already syncing or already due. Response: `202 Accepted` with the `FeedSummaryDto` | `404`.
 
-`FeedSummaryDto.syncState` (string): `Idle`, `Scheduled` (due at the next tick, whether from a manual sync or a new feed) or `Syncing` (the worker is reading it now, tracked in memory by `FeedSyncTracker`).
+`FeedSummaryDto.syncState` (string): `Idle`, `Scheduled` (due at the next tick, whether from a manual sync or a new feed) or `Syncing` (tracked in memory by `FeedSyncTracker`). A feed stays `Syncing` for the whole tick (poll, article pushes and health refresh), so clients see the new timestamps, counts and health together once it returns to `Idle`.
 
 
 ### `PUT /api/feeds/{id}` [Authorize]
@@ -326,6 +326,9 @@ Soft-deletes the feed: `DeletedUtc` is set, so it is no longer polled, listed or
   "pageSize": 20
 }
 ```
+
+### `POST /api/feeds/{id}/articles/{articleId}/queue` [Authorize]
+Queues a `SkippedBacklog` article: it becomes `Pending` (retry state cleared) and its feed is made due, as in a manual sync, so the next tick handles it. Response: `200 OK` with the article (as in the list) | `404` | `409` if the article is not skipped.
 
 ### `POST /api/feeds/{feedId}/articles/{articleId}/sync` [Authorize]
 Triggers an immediate manual sync for a specific article (any status). Always `200 OK` when the push was attempted; the body reports the outcome.

@@ -4,6 +4,7 @@
 @inject HttpClient Http
 @inject NavigationManager Navigation
 @inject ToastService Toasts
+@implements IDisposable
 
 <PageTitle>@(_feed?.Title ?? "Feed") - RSS to Instapaper</PageTitle>
 
@@ -30,9 +31,12 @@ else
         <FeedFavicon FeedId="_feed.Id" />
         <h1 class="h3 mb-0">@_feed.Title</h1>
         <span class="badge @BadgeClass(_feed.HealthStatus)">@_feed.HealthStatus</span>
-        <button type="button" class="btn btn-outline-secondary btn-sm ms-auto icon-button" title="Edit feed" aria-label="Edit feed" @onclick="() => _showEdit = true">
+        <span class="ms-auto d-flex align-items-center gap-1">
+            <SyncButton State="_feed.SyncState" Busy="_syncRequested" OnClick="RequestSyncAsync" />
+        </span>
+        <button type="button" class="btn btn-outline-secondary btn-sm icon-button" title="Edit feed" aria-label="Edit feed" @onclick="() => _showEdit = true">
             @* edit: Google Material Symbols (outlined, weight 400), Apache License 2.0 *@
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960" aria-hidden="true"><path d="M200-200h56l345-345-56-56-345 345v56Zm572-403L602-771l56-56q23-23 56.5-23t56.5 23l56 56q23 23 24 55.5T829-660l-57 57Zm-58 59L290-120H120v-170l424-424 170 170Zm-141-29-28-28 56 56-28-28Z"/></svg>
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960" aria-hidden="true"><path d="M200-200h57l391-391-57-57-391 391v57Zm-80 80v-170l528-527q12-11 26.5-17t30.5-6q16 0 31 6t26 18l55 56q12 11 17.5 26t5.5 30q0 16-5.5 30.5T817-647L290-120H120Zm640-584-56-56 56 56Zm-141 85-28-29 57 57-29-28Z"/></svg>
         </button>
         <button type="button" class="btn btn-danger btn-sm delete-button" title="Delete feed" aria-label="Delete feed" @onclick="() => _confirmDelete = true">
             @* delete_forever: Google Material Symbols (outlined, weight 400), Apache License 2.0 *@
@@ -68,7 +72,7 @@ else
         <div class="table-responsive">
             <table class="table align-middle">
                 <thead>
-                    <tr><th>Published</th><th>Article</th><th>Delivery</th><th>Status</th></tr>
+                    <tr><th>Published</th><th>Article</th><th>Delivery</th><th>Status</th><th></th></tr>
                 </thead>
                 <tbody>
                     @foreach (var article in _articles.Items)
@@ -95,6 +99,16 @@ else
                                 @if (article.LastErrorMessage is { } error && (article.Status == "Pending" || article.Status == "Failed"))
                                 {
                                     <div class="small text-danger">@error</div>
+                                }
+                            </td>
+                            <td class="text-end">
+                                @if (article.Status == "SkippedBacklog")
+                                {
+                                    @* schedule_send: Google Material Symbols (outlined, weight 400), Apache License 2.0 *@
+                                    <button type="button" class="btn btn-link p-1 queue-button" title="Send during the next sync" aria-label="Send during the next sync"
+                                            disabled="@_queueing.Contains(article.Id)" @onclick="() => QueueAsync(article.Id)">
+                                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960" aria-hidden="true"><path d="M120-160v-640l572 240h-12q-35 0-66 8t-60 22L200-680v140l240 60-240 60v140l216-92q-8 23-12 45.5t-4 46.5v2L120-160Zm560 80q-83 0-141.5-58.5T480-280q0-83 58.5-141.5T680-480q83 0 141.5 58.5T880-280q0 83-58.5 141.5T680-80Zm66-106 28-28-74-74v-112h-40v128l86 86ZM200-372v-308 400-92Z"/></svg>
+                                    </button>
                                 }
                             </td>
                         </tr>
@@ -145,6 +159,10 @@ else
 
 @code {
     private bool _showEdit;
+    private bool _syncRequested;
+    private bool _polling;
+    private readonly CancellationTokenSource _disposed = new();
+    private readonly HashSet<Guid> _queueing = [];
     private bool _confirmDelete;
     private bool _deleting;
     private bool _deleteFailed;
@@ -201,6 +219,7 @@ else
             feedResponse.EnsureSuccessStatusCode();
             _feed = await feedResponse.Content.ReadFromJsonAsync<FeedSummaryDto>();
             await LoadArticlesAsync();
+            StartRefreshing();
         }
         catch (HttpRequestException)
         {
@@ -224,6 +243,118 @@ else
         _feed = updated;
         _showEdit = false;
         Toasts.Show("Changes saved");
+    }
+
+    private async Task QueueAsync(Guid articleId)
+    {
+        if (!_queueing.Add(articleId))
+        {
+            return;
+        }
+
+        try
+        {
+            using var response = await Http.PostAsync($"api/feeds/{Id}/articles/{articleId}/queue", content: null);
+            if (response.IsSuccessStatusCode)
+            {
+                Toasts.Show("Article will be sent during next sync");
+            }
+            _feed = await Http.GetFromJsonAsync<FeedSummaryDto>($"api/feeds/{Id}") ?? _feed; // now scheduled
+            await LoadArticlesAsync(); // also covers an article that was no longer skipped
+            StartRefreshing();
+        }
+        catch (HttpRequestException)
+        {
+            // the button simply becomes available again
+        }
+        finally
+        {
+            _queueing.Remove(articleId);
+        }
+    }
+
+    public void Dispose()
+    {
+        _disposed.Cancel();
+        _disposed.Dispose();
+    }
+
+    private async Task RequestSyncAsync()
+    {
+        if (_syncRequested)
+        {
+            return;
+        }
+
+        _syncRequested = true;
+        try
+        {
+            using var response = await Http.PostAsync($"api/feeds/{Id}/sync", content: null);
+            if (response.IsSuccessStatusCode && await response.Content.ReadFromJsonAsync<FeedSummaryDto>() is { } updated)
+            {
+                _feed = updated;
+            }
+        }
+        catch (HttpRequestException)
+        {
+            // the button simply becomes available again
+        }
+        finally
+        {
+            _syncRequested = false;
+        }
+        StartRefreshing();
+    }
+
+    private bool HasActiveSync => _feed is { SyncState: not FeedSyncState.Idle };
+
+    /// <summary>While the feed is waiting for or running a sync, re-reads it every few seconds; when it finishes, the articles are reloaded too.</summary>
+    private void StartRefreshing()
+    {
+        if (_polling || !HasActiveSync)
+        {
+            return;
+        }
+
+        _polling = true;
+        _ = RefreshLoopAsync();
+    }
+
+    private async Task RefreshLoopAsync()
+    {
+        try
+        {
+            while (HasActiveSync && !_disposed.IsCancellationRequested)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(3), _disposed.Token);
+                var id = Id;
+                try
+                {
+                    var latest = await Http.GetFromJsonAsync<FeedSummaryDto>($"api/feeds/{id}", _disposed.Token);
+                    if (latest is not null && id == Id)
+                    {
+                        _feed = latest;
+                        if (!HasActiveSync)
+                        {
+                            await LoadArticlesAsync(); // timestamps, counts and articles change together
+                        }
+                    }
+                }
+                catch (HttpRequestException)
+                {
+                    // transient; try again on the next round
+                }
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // page left
+        }
+        finally
+        {
+            _polling = false;
+        }
     }
 
     private void CancelDelete()

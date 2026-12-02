@@ -115,6 +115,8 @@
   - Status badge (`Pushed`, `Pending`, `Retrying (x/3)`, `Failed`)
   - Error tooltip for failed/retrying articles
   - "Manual Sync" button for on-demand retry of specific items.
+- Skipped articles have a blue `schedule_send` icon button on the right. It calls `POST /api/feeds/{id}/articles/{articleId}/queue`, shows the toast "Article will be sent during next sync", and reloads the list.
+- The header has the same manual sync button as the dashboard cards (`Feeds/SyncButton.razor`). While the feed is not idle the page re-reads it every 3 seconds, and when the sync finishes it reloads the article table too.
 - Status filter (All / Pending / Pushed / Failed / Skipped) and pagination.
 - `Retrying (x/3)` is shown for `Pending` articles with `RetryCount > 0`, along with the next retry time.
 - Edit is an icon button (Material Symbols `edit`) in the header (`Feeds/EditFeedModal.razor`, `PUT /api/feeds/{id}`). The modal changes title, poll interval and content mode (plus the URL-fallback checkbox when pushing content). Changing the content mode shows "This will only apply to articles synced from now on." Server errors map onto the fields.

@@ -466,4 +466,55 @@ public sealed class FeedEndpointsTests : IAsyncLifetime, IDisposable
         (await other.PutAsJsonAsync($"/api/feeds/{Guid.NewGuid()}", request)).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await _client.GetFromJsonAsync<FeedSummaryDto>($"/api/feeds/{feed.Id}"))!.Title.Should().Be("Feed");
     }
+
+    // ---- Queue a skipped article ---------------------------------------------------------------------------------
+
+    private async Task<Guid> ArticleIdAsync(Guid feedId, string title)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<AppDbContext>().FeedArticles
+            .Where(a => a.FeedSubscriptionId == feedId && a.Title == title).Select(a => a.Id).SingleAsync();
+    }
+
+    [Fact]
+    public async Task Queue_TurnsASkippedArticleIntoAPendingOne()
+    {
+        var feed = await CreateFeedAsync(_client);
+        await SeedArticlesAsync(feed.Id);
+        var id = await ArticleIdAsync(feed.Id, "Backlog");
+        await SetNextPollAsync(feed.Id, DateTime.UtcNow.AddHours(1));
+        (await StateAsync(feed.Id)).Should().Be(FeedSyncState.Idle);
+
+        var response = await _client.PostAsync($"/api/feeds/{feed.Id}/articles/{id}/queue", content: null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await response.Content.ReadFromJsonAsync<FeedArticleDto>())!.Status.Should().Be("Pending");
+        (await StateAsync(feed.Id)).Should().Be(FeedSyncState.Scheduled, "the feed is made due for the next tick");
+        var skipped = (await _client.GetFromJsonAsync<FeedArticlePage>($"/api/feeds/{feed.Id}/articles?statusFilter=Skipped"))!;
+        skipped.Items.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Queue_AnArticleThatIsNotSkipped_Returns409()
+    {
+        var feed = await CreateFeedAsync(_client);
+        await SeedArticlesAsync(feed.Id);
+        var id = await ArticleIdAsync(feed.Id, "Old"); // Pushed
+
+        (await _client.PostAsync($"/api/feeds/{feed.Id}/articles/{id}/queue", content: null)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task Queue_SomeoneElsesArticle_Returns404_AndChangesNothing()
+    {
+        var feed = await CreateFeedAsync(_client);
+        await SeedArticlesAsync(feed.Id);
+        var id = await ArticleIdAsync(feed.Id, "Backlog");
+        await _factory.CreateUserAsync("other");
+        using var other = _factory.CreateBrowserClient(out _);
+        await LoginAsync(other, "other");
+
+        (await other.PostAsync($"/api/feeds/{feed.Id}/articles/{id}/queue", content: null)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await _client.GetFromJsonAsync<FeedArticlePage>($"/api/feeds/{feed.Id}/articles?statusFilter=Skipped"))!.Items.Should().ContainSingle();
+    }
 }

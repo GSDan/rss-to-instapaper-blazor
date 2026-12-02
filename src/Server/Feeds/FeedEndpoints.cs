@@ -20,6 +20,7 @@ public static class FeedEndpoints
         app.MapGet("/api/feeds", ListAsync).RequireAuthorization();
         app.MapGet("/api/feeds/{id:guid}", GetAsync).RequireAuthorization();
         app.MapGet("/api/feeds/{id:guid}/articles", ArticlesAsync).RequireAuthorization();
+        app.MapPost("/api/feeds/{id:guid}/articles/{articleId:guid}/queue", QueueArticleAsync).RequireAuthorization();
         app.MapPut("/api/feeds/{id:guid}", UpdateAsync).RequireAuthorization();
         app.MapDelete("/api/feeds/{id:guid}", DeleteAsync).RequireAuthorization();
         app.MapPost("/api/feeds/{id:guid}/sync", SyncAsync).RequireAuthorization();
@@ -198,6 +199,57 @@ public static class FeedEndpoints
         return TypedResults.Ok((await LoadSummariesAsync(db, tracker, clock, userId, id, ct)).Single());
     }
 
+    /// <summary>Queues a skipped backlog article: it becomes Pending and is sent by the next push run. 409 for any other status.</summary>
+    private static async Task<IResult> QueueArticleAsync(
+        Guid id, Guid articleId, UserManager<ApplicationUser> userManager, AppDbContext db, FeedSyncTracker tracker, TimeProvider clock,
+        HttpContext httpContext, CancellationToken ct)
+    {
+        if (!Guid.TryParse(userManager.GetUserId(httpContext.User), out var userId))
+        {
+            return TypedResults.Unauthorized();
+        }
+
+        var article = await db.FeedArticles.Include(a => a.FeedSubscription).SingleOrDefaultAsync(
+            a => a.Id == articleId && a.FeedSubscriptionId == id && a.FeedSubscription.UserId == userId, ct);
+        if (article is null)
+        {
+            return TypedResults.NotFound(); // also what another user's article looks like
+        }
+
+        if (article.Status != SyncStatus.SkippedBacklog)
+        {
+            return TypedResults.Json(new { error = "Only skipped articles can be queued." }, statusCode: StatusCodes.Status409Conflict);
+        }
+
+        article.Status = SyncStatus.Pending;
+        article.RetryCount = 0;
+        article.NextRetryUtc = null;
+        article.LastErrorMessage = null;
+
+        // Also make the feed due, as a manual sync does, so the next tick handles it (and the UI follows along).
+        var now = clock.GetUtcNow().UtcDateTime;
+        if (!tracker.IsSyncing(id) && article.FeedSubscription.NextPollUtc > now)
+        {
+            article.FeedSubscription.NextPollUtc = now;
+        }
+
+        await db.SaveChangesAsync(ct);
+        return TypedResults.Ok(ToArticleDto(article));
+    }
+
+    private static FeedArticleDto ToArticleDto(FeedArticle a) => new()
+    {
+        Id = a.Id,
+        Title = a.Title,
+        ArticleUrl = a.ArticleUrl,
+        PublishedUtc = a.PublishedUtc,
+        Status = a.Status.ToString(),
+        DeliveryType = a.DeliveryType.ToString(),
+        RetryCount = a.RetryCount,
+        NextRetryUtc = a.NextRetryUtc,
+        LastErrorMessage = a.LastErrorMessage,
+    };
+
     /// <summary>Soft-deletes the feed: hidden and no longer polled. Its article history is kept for a later re-add.</summary>
     private static async Task<IResult> DeleteAsync(
         Guid id, UserManager<ApplicationUser> userManager, AppDbContext db, TimeProvider clock,
@@ -260,18 +312,7 @@ public static class FeedEndpoints
             .Skip((page - 1) * pageSize).Take(pageSize)
             .ToListAsync(ct);
 
-        var items = rows.Select(a => new FeedArticleDto
-        {
-            Id = a.Id,
-            Title = a.Title,
-            ArticleUrl = a.ArticleUrl,
-            PublishedUtc = a.PublishedUtc,
-            Status = a.Status.ToString(),
-            DeliveryType = a.DeliveryType.ToString(),
-            RetryCount = a.RetryCount,
-            NextRetryUtc = a.NextRetryUtc,
-            LastErrorMessage = a.LastErrorMessage,
-        }).ToList();
+        var items = rows.Select(ToArticleDto).ToList();
         return TypedResults.Ok(new FeedArticlePage(items, total, page, pageSize));
     }
 
