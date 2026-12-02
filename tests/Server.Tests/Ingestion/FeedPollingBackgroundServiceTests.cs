@@ -29,7 +29,7 @@ public sealed class FeedPollingBackgroundServiceTests : IngestionTestBase
     }
 
     private FeedPollingBackgroundService NewService(ServiceProvider sp) =>
-        new(sp.GetRequiredService<IServiceScopeFactory>(), Clock, Microsoft.Extensions.Options.Options.Create(Options),
+        new(sp.GetRequiredService<IServiceScopeFactory>(), new FeedSyncTracker(), Clock, Microsoft.Extensions.Options.Options.Create(Options),
             NullLogger<FeedPollingBackgroundService>.Instance);
 
     [Fact]

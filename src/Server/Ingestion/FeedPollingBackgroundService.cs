@@ -13,6 +13,7 @@ namespace RssToInstapaper.Server.Ingestion;
 /// </summary>
 public sealed class FeedPollingBackgroundService(
     IServiceScopeFactory scopes,
+    FeedSyncTracker syncTracker,
     TimeProvider clock,
     IOptions<IngestionOptions> options,
     ILogger<FeedPollingBackgroundService> logger) : BackgroundService
@@ -52,7 +53,11 @@ public sealed class FeedPollingBackgroundService(
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             dueFeeds = await db.FeedSubscriptions.Where(f => f.NextPollUtc <= now).Select(f => f.Id).ToListAsync(ct);
         }
-        await RunBoundedAsync(dueFeeds, (sp, id, token) => sp.GetRequiredService<FeedPoller>().PollAsync(id, token), ct);
+        await RunBoundedAsync(dueFeeds, async (sp, id, token) =>
+        {
+            using var _ = syncTracker.Begin(id);
+            await sp.GetRequiredService<FeedPoller>().PollAsync(id, token);
+        }, ct);
 
         List<Guid> usersWithWork;
         await using (var scope = scopes.CreateAsyncScope())

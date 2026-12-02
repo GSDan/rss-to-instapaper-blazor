@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using RssToInstapaper.Server.Feeds;
+using RssToInstapaper.Server.Ingestion;
 using RssToInstapaper.Server.Persistence;
 using RssToInstapaper.Server.Tests.Infrastructure;
 using RssToInstapaper.Shared.Contracts;
@@ -158,5 +159,136 @@ public sealed class FeedEndpointsTests : IAsyncLifetime, IDisposable
         using var anonymous = _factory.CreateBrowserClient(out _);
 
         (await anonymous.GetAsync("/api/feeds")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    // ---- Manual sync -------------------------------------------------------------------------------------------
+
+    private async Task<FeedSummaryDto> CreateFeedAsync(HttpClient client, string url = Url)
+    {
+        var response = await client.PostAsJsonAsync("/api/feeds", new CreateFeedRequest { FeedUrl = url, Title = "Feed" });
+        return (await response.Content.ReadFromJsonAsync<FeedSummaryDto>())!;
+    }
+
+    private async Task SetNextPollAsync(Guid feedId, DateTime nextPollUtc)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        (await db.FeedSubscriptions.SingleAsync(f => f.Id == feedId)).NextPollUtc = nextPollUtc;
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<DateTime> NextPollAsync(Guid feedId)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        return (await scope.ServiceProvider.GetRequiredService<AppDbContext>().FeedSubscriptions.SingleAsync(f => f.Id == feedId)).NextPollUtc;
+    }
+
+    private async Task<FeedSyncState> StateAsync(Guid feedId) =>
+        (await _client.GetFromJsonAsync<List<FeedSummaryDto>>("/api/feeds"))!.Single(f => f.Id == feedId).SyncState;
+
+    [Fact]
+    public async Task SyncState_IsIdleWhenNotDue_ScheduledWhenDue_SyncingWhileTheWorkerRuns()
+    {
+        var feed = await CreateFeedAsync(_client);
+        feed.SyncState.Should().Be(FeedSyncState.Scheduled, "a new feed is due straight away");
+
+        await SetNextPollAsync(feed.Id, DateTime.UtcNow.AddHours(1));
+        (await StateAsync(feed.Id)).Should().Be(FeedSyncState.Idle);
+
+        await SetNextPollAsync(feed.Id, DateTime.UtcNow.AddSeconds(-1));
+        (await StateAsync(feed.Id)).Should().Be(FeedSyncState.Scheduled);
+
+        using (_factory.Services.GetRequiredService<FeedSyncTracker>().Begin(feed.Id))
+        {
+            (await StateAsync(feed.Id)).Should().Be(FeedSyncState.Syncing);
+        }
+        (await StateAsync(feed.Id)).Should().Be(FeedSyncState.Scheduled);
+    }
+
+    [Fact]
+    public async Task Sync_MakesTheFeedDueAtTheNextTick()
+    {
+        var feed = await CreateFeedAsync(_client);
+        await SetNextPollAsync(feed.Id, DateTime.UtcNow.AddHours(1));
+
+        var response = await _client.PostAsync($"/api/feeds/{feed.Id}/sync", content: null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        (await response.Content.ReadFromJsonAsync<FeedSummaryDto>())!.SyncState.Should().Be(FeedSyncState.Scheduled);
+        (await NextPollAsync(feed.Id)).Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1));
+    }
+
+    [Fact]
+    public async Task Sync_WhileSyncing_ChangesNothing()
+    {
+        var feed = await CreateFeedAsync(_client);
+        var later = DateTime.UtcNow.AddHours(1);
+        await SetNextPollAsync(feed.Id, later);
+
+        using (_factory.Services.GetRequiredService<FeedSyncTracker>().Begin(feed.Id))
+        {
+            var response = await _client.PostAsync($"/api/feeds/{feed.Id}/sync", content: null);
+
+            (await response.Content.ReadFromJsonAsync<FeedSummaryDto>())!.SyncState.Should().Be(FeedSyncState.Syncing);
+        }
+        (await NextPollAsync(feed.Id)).Should().Be(later);
+    }
+
+    [Fact]
+    public async Task Sync_SomeoneElsesFeedOrUnknownFeed_Returns404()
+    {
+        var feed = await CreateFeedAsync(_client);
+        await SetNextPollAsync(feed.Id, DateTime.UtcNow.AddHours(1));
+        await _factory.CreateUserAsync("other");
+        using var other = _factory.CreateBrowserClient(out _);
+        await LoginAsync(other, "other");
+
+        (await other.PostAsync($"/api/feeds/{feed.Id}/sync", content: null)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await other.PostAsync($"/api/feeds/{Guid.NewGuid()}/sync", content: null)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await NextPollAsync(feed.Id)).Should().BeAfter(DateTime.UtcNow, "the owner's schedule was not touched");
+    }
+
+    [Fact]
+    public async Task Favicon_ReturnsTheSitesIcon_LookedUpFromTheFeedUrl()
+    {
+        var feed = await CreateFeedAsync(_client);
+        _factory.Favicons.GetAsync(default!, default).ReturnsForAnyArgs(new Favicon([0x89, 0x50, 0x4E, 0x47], "image/png"));
+
+        var response = await _client.GetAsync($"/api/feeds/{feed.Id}/favicon");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Content.Headers.ContentType!.MediaType.Should().Be("image/png");
+        (await response.Content.ReadAsByteArrayAsync()).Should().Equal(0x89, 0x50, 0x4E, 0x47);
+        response.Headers.CacheControl!.Private.Should().BeTrue();
+        await _factory.Favicons.Received(1).GetAsync(Arg.Is<Uri>(u => u.ToString() == Url), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Favicon_NoneFound_Returns404()
+    {
+        var feed = await CreateFeedAsync(_client);
+        _factory.Favicons.GetAsync(default!, default).ReturnsForAnyArgs((Favicon?)null);
+
+        (await _client.GetAsync($"/api/feeds/{feed.Id}/favicon")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Favicon_OfSomeoneElsesFeed_Returns404_WithoutALookup()
+    {
+        var feed = await CreateFeedAsync(_client);
+        await _factory.CreateUserAsync("other");
+        using var other = _factory.CreateBrowserClient(out _);
+        await LoginAsync(other, "other");
+
+        (await other.GetAsync($"/api/feeds/{feed.Id}/favicon")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        await _factory.Favicons.DidNotReceiveWithAnyArgs().GetAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task SyncState_SerializesAsAString()
+    {
+        await CreateFeedAsync(_client);
+
+        (await _client.GetStringAsync("/api/feeds")).Should().Contain("\"syncState\":\"Scheduled\"");
     }
 }

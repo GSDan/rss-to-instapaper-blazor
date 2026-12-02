@@ -48,6 +48,10 @@ public sealed record CreateFeedRequest
     public BackfillUnit BackfillUnit { get; init; } = Backfill.DefaultUnit;
 }
 
+/// <summary>Whether a feed is waiting for, or in the middle of, a sync (the worker runs once a minute).</summary>
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
+public enum FeedSyncState { Idle = 1, Scheduled = 2, Syncing = 3 }
+
 /// <summary>A feed as listed on the dashboard (<c>GET /api/feeds</c>).</summary>
 public sealed record FeedSummaryDto
 {
@@ -64,4 +68,7 @@ public sealed record FeedSummaryDto
     public int TotalArticlesTracked { get; init; }
     public int PushedArticlesCount { get; init; }
     public int FailedArticlesCount { get; init; }
+
+    /// <summary><c>Scheduled</c> means due at the next tick (a manual sync, or a new feed); <c>Syncing</c> means being read now.</summary>
+    public FeedSyncState SyncState { get; init; } = FeedSyncState.Idle;
 }

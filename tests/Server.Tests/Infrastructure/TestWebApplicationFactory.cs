@@ -34,6 +34,9 @@ public sealed class TestWebApplicationFactory : WebApplicationFactory<Program>
     /// <summary>Stands in for Instapaper's bookmark endpoint.</summary>
     public IInstapaperBookmarkClient BookmarkClient { get; } = Substitute.For<IInstapaperBookmarkClient>();
 
+    /// <summary>Stands in for looking up favicons.</summary>
+    public IFaviconService Favicons { get; } = Substitute.For<IFaviconService>();
+
     /// <summary>Stands in for fetching feeds, so no test touches the network.</summary>
     public IFeedFetcher FeedFetcher { get; } = Substitute.For<IFeedFetcher>();
 
@@ -65,6 +68,8 @@ public sealed class TestWebApplicationFactory : WebApplicationFactory<Program>
             services.RemoveAll<IHostedService>();
             services.RemoveAll<IInstapaperBookmarkClient>();
             services.AddSingleton(BookmarkClient);
+            services.RemoveAll<IFaviconService>();
+            services.AddSingleton(Favicons);
             services.RemoveAll<IFeedFetcher>();
             services.AddSingleton(FeedFetcher);
             services.RemoveAll<IInstapaperAccountClient>();

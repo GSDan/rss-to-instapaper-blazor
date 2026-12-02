@@ -274,6 +274,17 @@ Returns only the caller's feeds.
 ### `GET /api/feeds/{id}` [Authorize]
 Response: `200 OK` with a single `FeedSummaryDto` (same shape as a `GET /api/feeds` element) | `404`.
 
+### `GET /api/feeds/{id}/favicon` [Authorize]
+The favicon of the site that hosts the feed. Response: `200 OK` with the image (`private, max-age=86400`) | `404` (not the caller's feed, or the site has no usable icon).
+- The server looks it up, so the browser never contacts the feed's host. Only the feed URL's origin is used: `/favicon.ico` first, then the `<link rel="icon">` on the home page. The feed's path and query (which often hold a private token) are never requested or exposed.
+- The type is decided from the image bytes (PNG, ICO, GIF, JPEG, WebP, at most 128 KB). SVG and anything else is refused, since SVG could run script if opened directly. Results are cached per origin: 24 hours when found, 1 hour when not.
+
+### `POST /api/feeds/{id}/sync` [Authorize]
+Schedules a manual sync: the feed becomes due, so the worker polls it at its next tick (within a minute). Does nothing while the feed is already syncing or already due. Response: `202 Accepted` with the `FeedSummaryDto` | `404`.
+
+`FeedSummaryDto.syncState` (string): `Idle`, `Scheduled` (due at the next tick, whether from a manual sync or a new feed) or `Syncing` (the worker is reading it now, tracked in memory by `FeedSyncTracker`).
+
+
 ### `PUT /api/feeds/{id}` [Authorize]
 Feed URL and backfill are immutable after creation.
 ```json

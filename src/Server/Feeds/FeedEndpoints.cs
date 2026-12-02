@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using RssToInstapaper.Server.Ingestion;
 using RssToInstapaper.Server.Persistence;
 using RssToInstapaper.Server.Persistence.Entities;
 using RssToInstapaper.Shared.Contracts;
@@ -17,6 +18,8 @@ public static class FeedEndpoints
         app.MapPost("/api/feeds/inspect", InspectAsync).RequireAuthorization();
         app.MapPost("/api/feeds", CreateAsync).RequireAuthorization();
         app.MapGet("/api/feeds", ListAsync).RequireAuthorization();
+        app.MapPost("/api/feeds/{id:guid}/sync", SyncAsync).RequireAuthorization();
+        app.MapGet("/api/feeds/{id:guid}/favicon", FaviconAsync).RequireAuthorization();
         return app;
     }
 
@@ -101,19 +104,77 @@ public static class FeedEndpoints
         db.FeedSubscriptions.Add(feed);
         await db.SaveChangesAsync(ct);
 
-        return TypedResults.Created($"/api/feeds/{feed.Id}", ToDto(feed, 0, 0, 0));
+        return TypedResults.Created($"/api/feeds/{feed.Id}", ToDto(feed, 0, 0, 0, FeedSyncState.Scheduled));
     }
 
     private static async Task<IResult> ListAsync(
-        UserManager<ApplicationUser> userManager, AppDbContext db, HttpContext httpContext, CancellationToken ct)
+        UserManager<ApplicationUser> userManager, AppDbContext db, FeedSyncTracker tracker, TimeProvider clock,
+        HttpContext httpContext, CancellationToken ct)
     {
         if (!Guid.TryParse(userManager.GetUserId(httpContext.User), out var userId))
         {
             return TypedResults.Unauthorized();
         }
 
+        return TypedResults.Ok(await LoadSummariesAsync(db, tracker, clock, userId, feedId: null, ct));
+    }
+
+    /// <summary>Schedules the feed to sync at the next tick. A no-op while it is already syncing or already scheduled.</summary>
+    private static async Task<IResult> SyncAsync(
+        Guid id, UserManager<ApplicationUser> userManager, AppDbContext db, FeedSyncTracker tracker, TimeProvider clock,
+        HttpContext httpContext, CancellationToken ct)
+    {
+        if (!Guid.TryParse(userManager.GetUserId(httpContext.User), out var userId))
+        {
+            return TypedResults.Unauthorized();
+        }
+
+        var feed = await db.FeedSubscriptions.SingleOrDefaultAsync(f => f.Id == id && f.UserId == userId, ct);
+        if (feed is null)
+        {
+            return TypedResults.NotFound(); // also what another user's feed looks like
+        }
+
+        var now = clock.GetUtcNow().UtcDateTime;
+        if (!tracker.IsSyncing(id) && feed.NextPollUtc > now)
+        {
+            feed.NextPollUtc = now;
+            await db.SaveChangesAsync(ct);
+        }
+
+        var summary = (await LoadSummariesAsync(db, tracker, clock, userId, id, ct)).Single();
+        return TypedResults.Accepted($"/api/feeds/{id}", summary);
+    }
+
+    /// <summary>The favicon of the feed's site (looked up by origin only). 404 for another user's feed or when there is none.</summary>
+    private static async Task<IResult> FaviconAsync(
+        Guid id, UserManager<ApplicationUser> userManager, AppDbContext db, IFaviconService favicons,
+        HttpContext httpContext, CancellationToken ct)
+    {
+        if (!Guid.TryParse(userManager.GetUserId(httpContext.User), out var userId))
+        {
+            return TypedResults.Unauthorized();
+        }
+
+        var url = await db.FeedSubscriptions.AsNoTracking()
+            .Where(f => f.Id == id && f.UserId == userId)
+            .Select(f => f.FeedUrl)
+            .SingleOrDefaultAsync(ct);
+        if (url is null || !FeedFetcher.TryParseUrl(url, out var feedUrl)
+            || await favicons.GetAsync(feedUrl, ct) is not { } icon)
+        {
+            return TypedResults.NotFound();
+        }
+
+        httpContext.Response.Headers.CacheControl = "private, max-age=86400";
+        return TypedResults.File(icon.Data, icon.ContentType);
+    }
+
+    private static async Task<List<FeedSummaryDto>> LoadSummariesAsync(
+        AppDbContext db, FeedSyncTracker tracker, TimeProvider clock, Guid userId, Guid? feedId, CancellationToken ct)
+    {
         var rows = await db.FeedSubscriptions.AsNoTracking()
-            .Where(f => f.UserId == userId)
+            .Where(f => f.UserId == userId && (feedId == null || f.Id == feedId))
             .OrderBy(f => f.CreatedUtc)
             .Select(f => new
             {
@@ -124,10 +185,16 @@ public static class FeedEndpoints
             })
             .ToListAsync(ct);
 
-        return TypedResults.Ok(rows.Select(r => ToDto(r.Feed, r.Total, r.Pushed, r.Failed)).ToList());
+        var now = clock.GetUtcNow().UtcDateTime;
+        return rows.Select(r => ToDto(r.Feed, r.Total, r.Pushed, r.Failed, SyncStateOf(r.Feed, tracker, now))).ToList();
     }
 
-    private static FeedSummaryDto ToDto(FeedSubscription f, int total, int pushed, int failed) => new()
+    private static FeedSyncState SyncStateOf(FeedSubscription feed, FeedSyncTracker tracker, DateTime now) =>
+        tracker.IsSyncing(feed.Id) ? FeedSyncState.Syncing
+        : feed.NextPollUtc <= now ? FeedSyncState.Scheduled
+        : FeedSyncState.Idle;
+
+    private static FeedSummaryDto ToDto(FeedSubscription f, int total, int pushed, int failed, FeedSyncState syncState) => new()
     {
         Id = f.Id,
         Title = f.Title,
@@ -142,6 +209,7 @@ public static class FeedEndpoints
         TotalArticlesTracked = total,
         PushedArticlesCount = pushed,
         FailedArticlesCount = failed,
+        SyncState = syncState,
     };
 
     private static Dictionary<string, string[]> ValidateUrlAndBackfill(string? feedUrl, int value, BackfillUnit unit)

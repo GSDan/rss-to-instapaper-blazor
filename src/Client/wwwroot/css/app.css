@@ -113,3 +113,30 @@ code {
 .form-floating > .form-control-plaintext:focus::placeholder, .form-floating > .form-control:focus::placeholder {
     text-align: start;
 }
+/* Manual sync button on feed cards (Material Symbols icons, inlined). */
+.sync-button {
+    color: #4fc3f7; /* light blue */
+    line-height: 0;
+}
+
+.sync-button:hover:not(:disabled) {
+    color: #29b6f6;
+}
+
+.sync-button svg {
+    width: 1.5rem;
+    height: 1.5rem;
+    fill: currentColor;
+}
+
+.sync-button .spin {
+    animation: sync-spin 1s linear infinite;
+}
+
+@keyframes sync-spin {
+    to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sync-button .spin { animation-duration: 3s; }
+}

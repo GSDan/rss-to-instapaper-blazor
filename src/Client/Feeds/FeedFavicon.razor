@@ -1,0 +1,29 @@
+@inject HttpClient Http
+
+@* The server looks the icon up (by the feed's origin only) and returns 404 when the site has none; then nothing is shown. *@
+@if (_src is not null)
+{
+    <img src="@_src" width="20" height="20" alt="" class="flex-shrink-0 rounded-1" />
+}
+
+@code {
+    [Parameter, EditorRequired] public Guid FeedId { get; set; }
+
+    private string? _src;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            using var response = await Http.GetAsync($"api/feeds/{FeedId}/favicon");
+            if (response.IsSuccessStatusCode && response.Content.Headers.ContentType?.MediaType is { } type)
+            {
+                _src = $"data:{type};base64,{Convert.ToBase64String(await response.Content.ReadAsByteArrayAsync())}";
+            }
+        }
+        catch (HttpRequestException)
+        {
+            // no icon is fine
+        }
+    }
+}

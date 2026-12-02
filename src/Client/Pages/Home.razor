@@ -3,6 +3,7 @@
 @using RssToInstapaper.Client.Forms
 @inject HttpClient Http
 @inject ApiAuthenticationStateProvider Auth
+@implements IDisposable
 
 <PageTitle>Dashboard - RSS to Instapaper</PageTitle>
 
@@ -45,18 +46,27 @@ else
     <div class="row g-3">
         @foreach (var feed in _feeds)
         {
-            <div class="col-12 col-lg-6">
+            <div class="col-12 col-lg-6" @key="feed.Id">
                 <div class="card h-100">
                     <div class="card-body">
-                        <div class="d-flex justify-content-between align-items-start">
-                            <h2 class="h5 card-title">@feed.Title</h2>
-                            <span class="badge @BadgeClass(feed.HealthStatus)">@feed.HealthStatus</span>
+                        <div class="d-flex justify-content-between align-items-start gap-2">
+                            <div class="d-flex align-items-center gap-2 min-w-0">
+                                <FeedFavicon FeedId="feed.Id" />
+                                <h2 class="h5 card-title mb-0">@feed.Title</h2>
+                            </div>
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="badge @BadgeClass(feed.HealthStatus)">@feed.HealthStatus</span>
+                                <SyncButton State="feed.SyncState" Busy="_requested.Contains(feed.Id)" OnClick="() => RequestSyncAsync(feed.Id)" />
+                            </div>
                         </div>
                         <p class="text-muted small mb-2">@FeedUrlMask.Mask(feed.FeedUrl)</p>
                         <p class="small mb-0">
                             @feed.PushedArticlesCount of @feed.TotalArticlesTracked articles synced
-                            <br />Last poll: @(feed.LastPolledUtc is { } polled ? polled.ToLocalTime().ToString("g") : "not yet")
-                            <br />Next poll: @feed.NextPollUtc.ToLocalTime().ToString("g")
+                            <br />Last poll: @if (feed.LastPolledUtc is { } polled) { <RelativeTimeText Utc="polled" /> } else { <text>not yet</text> }
+                            <br />Next poll:
+                            @if (feed.SyncState == FeedSyncState.Syncing) { <text>syncing now</text> }
+                            else if (feed.SyncState == FeedSyncState.Scheduled) { <text>in a few seconds</text> }
+                            else { <RelativeTimeText Utc="feed.NextPollUtc" /> }
                         </p>
                         @if (feed.LastErrorMessage is { } error)
                         {
@@ -78,10 +88,43 @@ else
     private List<FeedSummaryDto>? _feeds;
     private bool _loadFailed;
     private bool _showAdd;
+    private readonly HashSet<Guid> _requested = [];
+    private readonly CancellationTokenSource _disposed = new();
+    private bool _polling;
+
+    private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(3);
 
     private bool CanAddFeeds => Auth.CurrentUser is { HasInstapaperCredentials: true };
 
-    protected override Task OnInitializedAsync() => LoadAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        _ = KeepTimesCurrentAsync();
+        await LoadAsync();
+        StartRefreshing();
+    }
+
+    /// <summary>Re-renders now and then so "2 minutes ago" keeps moving even when nothing else changes.</summary>
+    private async Task KeepTimesCurrentAsync()
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
+            while (await timer.WaitForNextTickAsync(_disposed.Token))
+            {
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // page left
+        }
+    }
+
+    public void Dispose()
+    {
+        _disposed.Cancel();
+        _disposed.Dispose();
+    }
 
     private async Task LoadAsync()
     {
@@ -96,10 +139,87 @@ else
         }
     }
 
+    /// <summary>While any feed is waiting for or running a sync, re-reads the list every few seconds so the buttons follow along.</summary>
+    private void StartRefreshing()
+    {
+        if (_polling || !HasActiveSync)
+        {
+            return;
+        }
+
+        _polling = true;
+        _ = RefreshLoopAsync();
+    }
+
+    private bool HasActiveSync => _feeds?.Any(f => f.SyncState != FeedSyncState.Idle) == true;
+
+    private async Task RefreshLoopAsync()
+    {
+        try
+        {
+            while (HasActiveSync && !_disposed.IsCancellationRequested)
+            {
+                await Task.Delay(RefreshInterval, _disposed.Token);
+                try
+                {
+                    var latest = await Http.GetFromJsonAsync<List<FeedSummaryDto>>("api/feeds", _disposed.Token);
+                    if (latest is not null)
+                    {
+                        _feeds = latest;
+                    }
+                }
+                catch (HttpRequestException)
+                {
+                    // transient; try again on the next round
+                }
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // page left
+        }
+        finally
+        {
+            _polling = false;
+        }
+    }
+
+    private async Task RequestSyncAsync(Guid feedId)
+    {
+        if (!_requested.Add(feedId))
+        {
+            return;
+        }
+
+        try
+        {
+            using var response = await Http.PostAsync($"api/feeds/{feedId}/sync", content: null);
+            if (response.IsSuccessStatusCode && await response.Content.ReadFromJsonAsync<FeedSummaryDto>() is { } updated)
+            {
+                var index = _feeds?.FindIndex(f => f.Id == feedId) ?? -1;
+                if (index >= 0)
+                {
+                    _feeds![index] = updated;
+                }
+            }
+        }
+        catch (HttpRequestException)
+        {
+            // the button simply becomes available again
+        }
+        finally
+        {
+            _requested.Remove(feedId);
+        }
+        StartRefreshing();
+    }
+
     private void OnFeedAdded(FeedSummaryDto feed)
     {
         _feeds?.Add(feed);
         _showAdd = false;
+        StartRefreshing();
     }
 
     private static string BadgeClass(string status) => status switch

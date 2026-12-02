@@ -1,0 +1,5 @@
+<span title="@Utc.ToLocalTime().ToString("g")">@RelativeTime.Format(Utc, DateTime.UtcNow)</span>
+
+@code {
+    [Parameter, EditorRequired] public DateTime Utc { get; set; }
+}
