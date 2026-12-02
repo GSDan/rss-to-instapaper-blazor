@@ -10,6 +10,32 @@ A containerized, self-hosted .NET Blazor WebAssembly application designed to ing
 - **Robust Background Sync:** Native `BackgroundService` with `PeriodicTimer` and exponential backoff retry semantics.
 - **Zero-Config Homelab Deployment:** Single Docker container running ASP.NET Core + Blazor WASM + SQLite with volume-persisted Data Protection encryption keys.
 
+## Installation (Docker Compose)
+The image is published on Docker Hub as [`gsdan/rss-to-instapaper`](https://hub.docker.com/r/gsdan/rss-to-instapaper) for `linux/amd64` and `linux/arm64`.
+
+1. Copy [`docker-compose.yml`](docker-compose.yml) to your server.
+2. Create the data folder and give the container's user (UID 1654, non-root) ownership of it:
+   ```
+   mkdir -p data
+   sudo chown -R 1654:1654 data
+   ```
+   Skipping this fails at startup with `UnauthorizedAccessException: Access to the path '/app/data/keys' is denied`.
+3. Start it:
+   ```
+   docker compose pull
+   docker compose up -d
+   ```
+4. Open `http://<server-ip>:8080`.
+
+Notes:
+- **Port:** the container always listens on 8080. To use another port on the host, change only the left side of the mapping in the compose file, e.g. `"9090:8080"`.
+- **Backups:** `./data` holds the SQLite database and `./data/keys`, the key ring that encrypts users' Instapaper tokens. Back up both; without the keys, stored tokens can't be decrypted.
+- **HTTPS:** put a reverse proxy such as Caddy in front (see [06. Deployment & Docker](specs/06-deployment-docker.md)) so cookies get the `Secure` flag.
+- **Updating:** `docker compose pull && docker compose up -d`.
+
+### Publishing a new image (maintainers)
+Pushing a tag like `v1.2.3` runs `.github/workflows/docker-publish.yml`, which pushes `1.2.3`, `1.2` and `latest` to Docker Hub. It needs the repository secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (a Docker Hub access token with Read & Write permission).
+
 ## Specifications
 Refer to the `specs/` directory for full Spec-Driven Development (SDD) documentation:
 - [01. Architecture & SRS](specs/01-architecture-srs.md)

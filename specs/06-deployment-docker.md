@@ -8,12 +8,20 @@ services:
     container_name: rss-to-instapaper
     restart: unless-stopped
     ports:
+      # HOST:CONTAINER. To serve on another port, change only the left number (e.g. "9090:8080").
+      # The container always listens on 8080 internally; the healthcheck and reverse proxies on the
+      # same Docker network keep using 8080.
       - "8080:8080"
     environment:
       - ASPNETCORE_ENVIRONMENT=Production
       - ASPNETCORE_URLS=http://+:8080
       - DOTNET_RUNNING_IN_CONTAINER=true
     volumes:
+      # Holds the SQLite database and the key ring that encrypts users' Instapaper tokens.
+      # BACK UP ./data/keys: without it, stored tokens can't be decrypted.
+      # The container runs as non-root UID 1654, so this folder must be writable by it, or the app
+      # fails with "UnauthorizedAccessException: Access to the path '/app/data/keys' is denied".
+      # Before first start:  mkdir -p data && sudo chown -R 1654:1654 data
       - ./data:/app/data
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/healthz"]
