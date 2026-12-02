@@ -4,7 +4,7 @@
 ```yaml
 services:
   rss-to-instapaper:
-    image: ghcr.io/dan/rss-to-instapaper:latest
+    image: gsdan/rss-to-instapaper:latest
     container_name: rss-to-instapaper
     restart: unless-stopped
     ports:
