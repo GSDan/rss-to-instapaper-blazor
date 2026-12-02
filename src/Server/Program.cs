@@ -11,6 +11,7 @@ var storage = builder.Services.AddStorage(builder.Configuration, builder.Environ
 builder.Services.AddPersistence(storage);
 builder.Services.AddSecretEncryption(storage);
 builder.Services.AddAppIdentity();
+builder.Services.AddApiAntiforgery();
 builder.Services.AddSingleton<ISystemStateService, SystemStateService>();
 builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks();
@@ -33,6 +34,9 @@ app.UseMiddleware<ProvisioningGateMiddleware>();
 
 app.UseAuthentication();
 app.UseAuthorization();
+
+// After auth: tokens are user-bound, and unauthenticated calls should get 401 rather than 400.
+app.UseMiddleware<ApiAntiforgeryMiddleware>();
 
 // Serves the referenced Client project's wwwroot and _framework files (fingerprinted, compressed).
 app.MapStaticAssets();

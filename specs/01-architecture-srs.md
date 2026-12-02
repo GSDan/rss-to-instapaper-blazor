@@ -53,8 +53,37 @@ The application is structured as a single-container, self-hosted appliance imple
 - **BFF Cookie Flow:** Authentication utilizes ASP.NET Core Identity cookie authentication (`Identity.Application`).
 - **Cookie Flags:** `HttpOnly = true`, `Secure = SameAsRequest` (allows local LAN HTTP or reverse-proxy HTTPS via `X-Forwarded-Proto`), `SameSite = SameSiteMode.Lax`.
 - **Forwarded Headers:** `UseForwardedHeaders` honours `X-Forwarded-Proto` / `X-Forwarded-For` from the reverse proxy.
-- **Anti-Forgery:** State-changing endpoints (`POST`, `PUT`, `DELETE`) require a valid request token via `X-XSRF-TOKEN` header validated by ASP.NET Core AntiForgery middleware. The server issues the request token in a JavaScript-readable `XSRF-TOKEN` cookie; the WASM client echoes it in the header.
+- **Anti-Forgery:** see *Anti-Forgery (CSRF) Protection* below.
 - **Roles:** `ApplicationUser.Role` is emitted as a `ClaimTypes.Role` claim at sign-in and enforced with `RequireAuthorization(p => p.RequireRole("Admin"))`.
+
+### Anti-Forgery (CSRF) Protection
+The browser attaches the auth cookie automatically, so every state-changing request must also prove it came from the app's own script. `SameSite=Lax` on the auth cookie is defence in depth only, and is not relied on. Homelab deployments commonly host other apps on sibling subdomains (`*.example.com`), which count as *same-site* and would bypass it.
+
+**Token pair (ASP.NET Core `IAntiforgery`, double-submit):**
+
+| Cookie | Contents | Flags |
+|---|---|---|
+| `.RssToInstapaper.Antiforgery` | Cookie token | `HttpOnly`, `SameSite=Strict`, `Secure=SameAsRequest`, `Path=/` |
+| `XSRF-TOKEN` | Request token (script-readable so the client can echo it) | `SameSite=Strict`, `Secure` when HTTPS, `Path=/`, **not** `HttpOnly` |
+
+- The request token is cryptographically bound to the cookie token **and** to the authenticated user's id, and both are protected by the Data Protection key ring (`/app/data/keys`). A token stolen from another session, or issued to a different user, does not validate.
+- `__Host-` cookie prefixes are not used because they force `Secure`, and plain-HTTP LAN access is a supported deployment.
+
+**Issuance & rotation:**
+- Every safe-method request (`GET`, `HEAD`, `OPTIONS`, `TRACE`) under `/api/*` refreshes the `XSRF-TOKEN` cookie for the current user. Non-API paths (SPA shell, static assets, `/healthz`) do not issue tokens.
+- Any endpoint that changes the authenticated principal (`POST /api/bootstrap`, `POST /api/auth/login`, `POST /api/auth/logout`, `POST /api/auth/register-with-token` when it signs in) **must** issue a token for the new principal in the same response. Set `HttpContext.User` to the new principal first, then call `IAntiforgery.IssueRequestToken`. Otherwise the client's next mutation fails.
+
+**Validation:**
+- Every `POST`, `PUT`, `PATCH` and `DELETE` under `/api/*` requires the `X-XSRF-TOKEN` header. This includes anonymous endpoints (`/api/bootstrap`, `/api/auth/login`, `/api/auth/register-with-token`), which defends against login CSRF and instance hijacking during first run. There are no per-endpoint exemptions.
+- Enforced by `ApiAntiforgeryMiddleware`. The built-in `UseAntiforgery()` only validates form-bound endpoints, and this API is JSON-only.
+- Pipeline order: provisioning gate (`428`) → authentication → authorization (`401`/`403`) → anti-forgery (`400`) → endpoint (validation `400`, business logic). An expired session therefore surfaces as `401`, not as a token failure.
+- Failure: `400` `application/problem+json` with `type: "urn:rss-to-instapaper:antiforgery"`. The request has no side effects, and a warning is logged without the token value.
+
+**Supporting rules:**
+- Request bodies are JSON only. Minimal-API JSON endpoints only match `application/json` requests, so a form-encoded or `text/plain` body (the only kinds an HTML form or "simple" cross-site request can send) never reaches a handler. It falls through to the `/api/{**path}` catch-all and gets `404`. This is a second barrier independent of the token.
+- `GET` endpoints never change state. The only exceptions are the OAuth navigations `GET /api/instapaper/connect` and `/callback` (top-level browser redirects that cannot carry a header), which are protected by the user-bound OAuth `state` instead (§5.1).
+- No CORS policy is configured, so cross-origin script cannot read responses or the `XSRF-TOKEN` cookie.
+- The cookie `Secure` flags depend on `Request.IsHttps`. Behind a TLS-terminating proxy this requires the forwarded-headers configuration above.
 
 ### Token Encryption at Rest
 - User-specific Instapaper OAuth 2.0 access tokens and the global Client Secret are stored in the database as encrypted strings.

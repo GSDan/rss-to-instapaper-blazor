@@ -29,7 +29,12 @@
 
 ### App-wide Client Behaviour
 - `AuthenticationStateProvider` backed by `GET /api/auth/me`; route guards redirect unauthenticated users to `/login?returnUrl=…`, non-admins away from `/admin`, and everything to `/setup` while unprovisioned.
-- A `DelegatingHandler` copies the `XSRF-TOKEN` cookie into the `X-XSRF-TOKEN` header for mutating requests and redirects to `/login` on `401`.
+- `AntiforgeryHandler` (`DelegatingHandler`, src/Client/Http) handles the anti-forgery token:
+  - It copies the `XSRF-TOKEN` cookie into the `X-XSRF-TOKEN` header on `POST`/`PUT`/`PATCH`/`DELETE`, and only for requests to the app's own origin. The token is never sent elsewhere.
+  - It reads the cookie fresh for every request (via the `wwwroot/js/cookies.js` module) because the server rotates the token on sign-in and sign-out. Tokens are never cached in .NET memory or stored in `localStorage`.
+  - If no token exists yet, it first calls `GET /api/bootstrap/status` to obtain one.
+  - A `400` with problem `type` `urn:rss-to-instapaper:antiforgery` is surfaced as an error and not retried automatically.
+- On `401`, the client redirects to `/login`.
 - If the user has no Instapaper credentials or pushes are blocked, a persistent banner on every page links to `/settings`.
 
 ### Main Feed Dashboard (`/`)

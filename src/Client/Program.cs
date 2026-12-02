@@ -1,11 +1,18 @@
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
+using Microsoft.JSInterop;
 using RssToInstapaper.Client;
+using RssToInstapaper.Client.Http;
 
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
 builder.RootComponents.Add<App>("#app");
 builder.RootComponents.Add<HeadOutlet>("head::after");
 
-builder.Services.AddScoped(sp => new HttpClient { BaseAddress = new Uri(builder.HostEnvironment.BaseAddress) });
+var baseAddress = new Uri(builder.HostEnvironment.BaseAddress);
+builder.Services.AddScoped(sp => new HttpClient(
+    new AntiforgeryHandler(sp.GetRequiredService<IJSRuntime>(), baseAddress) { InnerHandler = new HttpClientHandler() })
+{
+    BaseAddress = baseAddress,
+});
 
 await builder.Build().RunAsync();

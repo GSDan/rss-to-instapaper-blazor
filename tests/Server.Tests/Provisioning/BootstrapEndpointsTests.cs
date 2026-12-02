@@ -39,7 +39,7 @@ public sealed class BootstrapEndpointsTests : IDisposable
         // A test-only endpoint reporting who the Identity cookie authenticates as (no /api/auth/me yet).
         var factory = _factory.WithWebHostBuilder(builder =>
             builder.ConfigureServices(services => services.AddSingleton<IStartupFilter, WhoAmIStartupFilter>()));
-        _app = new WebApplicationFactoryClient(factory.CreateClient(), factory.Services);
+        _app = new WebApplicationFactoryClient(factory.CreateBrowserClient(), factory.Services);
     }
 
     [Fact]

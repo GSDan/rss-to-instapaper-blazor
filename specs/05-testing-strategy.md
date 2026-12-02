@@ -62,5 +62,20 @@
   2. `Bootstrap_SecondCall_Returns403`.
   3. `RegisterWithToken_ExpiredOrConsumedToken_Returns400`.
   4. `Feeds_OtherUsersFeed_Returns404OnAllRoutes`: Tenancy isolation across GET/PUT/DELETE/articles/sync.
-  5. `MutatingRequest_WithoutXsrfHeader_IsRejected`.
+  5. `MutatingRequest_WithoutXsrfHeader_IsRejected` (see Module H).
   6. `AdminRoutes_NonAdmin_Returns403`.
+- **Test client:** API tests use `CreateBrowserClient()` (tests/Server.Tests/Infrastructure/BrowserClient.cs), which keeps cookies and echoes `XSRF-TOKEN` like the WASM client. Plain `CreateClient()` sends no header and is used only to assert rejections.
+
+### Module H: Anti-Forgery (WebApplicationFactory)
+- **Class:** `AntiforgeryTests`
+- **Scenarios:**
+  1. `ApiGet_IssuesScriptReadableRequestTokenAndHttpOnlyCookieToken`: cookie names and flags per `01-architecture-srs.md` §2.
+  2. `NonApiGet_DoesNotIssueTokens`.
+  3. `MutatingRequest_WithoutXsrfHeader_IsRejected`: `400` with problem `type` `urn:rss-to-instapaper:antiforgery`, and no side effects.
+  4. `MutatingRequest_WithHeaderButNoCookieToken_IsRejected`: a replayed token without the HttpOnly cookie (the CSRF scenario).
+  5. `MutatingRequest_WithTokenFromAnotherSession_IsRejected`.
+  6. `MutatingRequest_WithTamperedToken_IsRejected`.
+  7. `EveryUnsafeMethod_RequiresToken` / `_WithValidToken_IsAccepted`: theory over `POST`/`PUT`/`PATCH`/`DELETE`.
+  8. `UnprovisionedGate_AnswersBeforeAntiforgery`: `428` takes precedence over `400`.
+  9. `NonJsonBody_WithValidToken_NeverReachesTheHandler`: a form-encoded body gets `404` and has no side effects.
+  10. `SignIn_RotatesTokenToTheNewUser`: after `POST /api/bootstrap` the response carries a new token that works immediately, and the pre-sign-in token is rejected.

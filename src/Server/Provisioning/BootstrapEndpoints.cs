@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Identity;
 using RssToInstapaper.Server.Persistence;
 using RssToInstapaper.Server.Persistence.Entities;
@@ -28,6 +29,8 @@ public static class BootstrapEndpoints
         UserManager<ApplicationUser> userManager,
         SignInManager<ApplicationUser> signInManager,
         ITokenEncryptionService encryption,
+        IAntiforgery antiforgery,
+        HttpContext httpContext,
         CancellationToken ct)
     {
         // Cheap rejection without taking the lock once setup is done.
@@ -90,6 +93,10 @@ public static class BootstrapEndpoints
         systemState.MarkProvisioned();
         await signInManager.SignInAsync(admin, isPersistent: true);
 
+        // The request token in hand was issued to an anonymous user and stops validating now the admin is
+        // signed in. Issue one for the admin in this response so the client's next mutation just works.
+        httpContext.User = await signInManager.CreateUserPrincipalAsync(admin);
+        antiforgery.IssueRequestToken(httpContext);
 
         return TypedResults.Ok();
     }

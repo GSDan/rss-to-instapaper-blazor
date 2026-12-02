@@ -1,12 +1,17 @@
 # 03 - API & Service Contracts Specification
 
-All endpoints are hosted by the ASP.NET Core backend. Authentication is enforced via session cookie unless marked `[Anonymous]`. State-mutating routes validate anti-forgery tokens (`X-XSRF-TOKEN`, issued via the `XSRF-TOKEN` cookie).
+All endpoints are hosted by the ASP.NET Core backend. Authentication is enforced via session cookie unless marked `[Anonymous]`.
 
 General conventions:
-- JSON uses camelCase; enums are serialized as strings.
+- JSON uses camelCase; enums are serialized as strings. Request bodies must be `application/json`. Endpoints don't match other content types, so such requests get `404` from the API catch-all.
 - Validation failures return `400` with an RFC 7807 `ValidationProblemDetails` body.
-- While unprovisioned, every route except `/api/bootstrap/*` and `/healthz` returns `428`.
+- While unprovisioned, every `/api/*` route except `/api/bootstrap/*` returns `428`. The SPA shell, static assets and `/healthz` are unaffected.
 - Feed/article routes for a feed the caller does not own return `404`.
+- **Anti-forgery** (full design in `01-architecture-srs.md` §2):
+  - Every `POST`/`PUT`/`PATCH`/`DELETE` under `/api/*` must send the `XSRF-TOKEN` cookie value in an `X-XSRF-TOKEN` header. This applies to `[Anonymous]` routes too.
+  - Any `GET /api/*` response refreshes the `XSRF-TOKEN` cookie for the current user. Endpoints that sign a user in or out return a fresh token in the same response.
+  - A missing, stale or invalid token returns `400` `application/problem+json` with `"type": "urn:rss-to-instapaper:antiforgery"`, which is distinct from validation failures. The shared constants are in `RssToInstapaper.Shared.Contracts.AntiforgeryContract`.
+- Status precedence when several apply: `428` (unprovisioned) → `401`/`403` (auth) → `400` anti-forgery → `400` body binding and validation → endpoint result.
 
 ## 1. System & Authentication Endpoints
 
@@ -30,7 +35,7 @@ Provisions the initial instance. Active only when `AppSettings.IsProvisioned == 
   "instapaperClientSecret": "secret_abc",    // optional (required if clientId is set)
   "publicBaseUrl": "https://rss.example.com" // optional
 }
-// Response: 200 OK (admin signed in, Set-Cookie) | 400 Bad Request | 403 Forbidden (if already provisioned)
+// Response: 200 OK (admin signed in, Set-Cookie incl. a new XSRF-TOKEN for the admin) | 400 Bad Request | 403 Forbidden (if already provisioned)
 ```
 
 ### `POST /api/auth/login` [Anonymous]
@@ -40,11 +45,11 @@ Provisions the initial instance. Active only when `AppSettings.IsProvisioned == 
   "username": "dan",
   "password": "UserPassword123!"
 }
-// Response: 200 OK (with Set-Cookie) | 401 Unauthorized
+// Response: 200 OK (with Set-Cookie, incl. a new XSRF-TOKEN for the user) | 401 Unauthorized
 ```
 
 ### `POST /api/auth/logout` [Authorize]
-Clears authentication cookie. Response: `200 OK`.
+Clears authentication cookie and issues a new anonymous `XSRF-TOKEN`. Response: `200 OK`.
 
 ### `GET /api/auth/me` [Authorize]
 ```json
