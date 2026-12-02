@@ -21,6 +21,7 @@ public class FeedSubscription
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
     public DateTime? LastPolledUtc { get; set; }
     public DateTime NextPollUtc { get; set; } = DateTime.UtcNow;
+    public DateTime? BackfillCutoffUtc { get; set; }    // first poll stores items published before this as SkippedBacklog
 
     public FeedHealthStatus HealthStatus { get; set; } = FeedHealthStatus.Healthy; // derived, see 01 §4
     public string? LastErrorMessage { get; set; }

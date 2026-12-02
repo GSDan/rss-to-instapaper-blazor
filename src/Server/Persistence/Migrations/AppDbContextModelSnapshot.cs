@@ -330,6 +330,9 @@ namespace RssToInstapaper.Server.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("BackfillCutoffUtc")
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("ConsecutiveFailureCount")
                         .HasColumnType("INTEGER");
 

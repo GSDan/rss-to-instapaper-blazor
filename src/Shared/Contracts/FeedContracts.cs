@@ -1,0 +1,67 @@
+namespace RssToInstapaper.Shared.Contracts;
+
+public enum BackfillUnit { Days = 1, Weeks = 2, Months = 3 }
+
+/// <summary>Backfill window shared by inspect and create; the server turns it into a cutoff date.</summary>
+public static class Backfill
+{
+    public const int MaxValue = 120;
+    public const int DefaultValue = 1;
+    public const BackfillUnit DefaultUnit = BackfillUnit.Months;
+
+    public static DateTime Cutoff(DateTime nowUtc, int value, BackfillUnit unit) => unit switch
+    {
+        BackfillUnit.Days => nowUtc.AddDays(-value),
+        BackfillUnit.Weeks => nowUtc.AddDays(-7 * value),
+        _ => nowUtc.AddMonths(-value),
+    };
+}
+
+/// <summary><c>POST /api/feeds/inspect</c> request (specs/03-api-contracts.md §4).</summary>
+public sealed record InspectFeedRequest
+{
+    public string FeedUrl { get; init; } = string.Empty;
+    public int BackfillValue { get; init; } = Backfill.DefaultValue;
+    public BackfillUnit BackfillUnit { get; init; } = Backfill.DefaultUnit;
+}
+
+public sealed record InspectFeedResponse(
+    string Title,
+    int TotalItemsInFeed,
+    int ItemsMatchingBackfill,
+    bool HasFullContentBodies,
+    int ItemsMissingContentCount,
+    string? Warning);
+
+/// <summary><c>POST /api/feeds</c> request.</summary>
+public sealed record CreateFeedRequest
+{
+    public const int MaxUrlLength = 2048;
+    public const int MaxTitleLength = 200;
+
+    public string FeedUrl { get; init; } = string.Empty;
+    public string Title { get; init; } = string.Empty;
+    public int PollIntervalMinutes { get; init; } = 60;
+    public bool PreferFeedContent { get; init; }
+    public bool FallbackToUrlIfContentMissing { get; init; } = true;
+    public int BackfillValue { get; init; } = Backfill.DefaultValue;
+    public BackfillUnit BackfillUnit { get; init; } = Backfill.DefaultUnit;
+}
+
+/// <summary>A feed as listed on the dashboard (<c>GET /api/feeds</c>).</summary>
+public sealed record FeedSummaryDto
+{
+    public Guid Id { get; init; }
+    public string Title { get; init; } = string.Empty;
+    public string FeedUrl { get; init; } = string.Empty;
+    public int PollIntervalMinutes { get; init; }
+    public bool PreferFeedContent { get; init; }
+    public bool FallbackToUrlIfContentMissing { get; init; }
+    public string HealthStatus { get; init; } = "Healthy";
+    public string? LastErrorMessage { get; init; }
+    public DateTime? LastPolledUtc { get; init; }
+    public DateTime NextPollUtc { get; init; }
+    public int TotalArticlesTracked { get; init; }
+    public int PushedArticlesCount { get; init; }
+    public int FailedArticlesCount { get; init; }
+}

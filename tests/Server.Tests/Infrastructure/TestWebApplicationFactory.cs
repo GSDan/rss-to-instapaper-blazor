@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using NSubstitute;
+using RssToInstapaper.Server.Feeds;
 using RssToInstapaper.Server.Instapaper;
 using RssToInstapaper.Server.Persistence;
 using RssToInstapaper.Server.Persistence.Entities;
@@ -27,6 +28,9 @@ public sealed class TestWebApplicationFactory : WebApplicationFactory<Program>
 
     /// <summary>Stands in for Instapaper's token endpoint, so no test ever touches the network.</summary>
     public IInstapaperOAuthClient OAuthClient { get; } = Substitute.For<IInstapaperOAuthClient>();
+
+    /// <summary>Stands in for fetching feeds, so no test touches the network.</summary>
+    public IFeedFetcher FeedFetcher { get; } = Substitute.For<IFeedFetcher>();
 
     /// <summary>Stands in for Instapaper's <c>/api/2/me</c>; by default every token is valid.</summary>
     public IInstapaperAccountClient AccountClient { get; } = CreateAccountClient();
@@ -52,6 +56,8 @@ public sealed class TestWebApplicationFactory : WebApplicationFactory<Program>
 
             services.RemoveAll<IInstapaperOAuthClient>();
             services.AddSingleton(OAuthClient);
+            services.RemoveAll<IFeedFetcher>();
+            services.AddSingleton(FeedFetcher);
             services.RemoveAll<IInstapaperAccountClient>();
             services.AddSingleton(AccountClient);
 
