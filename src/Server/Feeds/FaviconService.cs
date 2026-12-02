@@ -25,7 +25,19 @@ public sealed partial class FaviconService(HttpClient http, IMemoryCache cache) 
 
     public async Task<Favicon?> GetAsync(Uri feedUrl, CancellationToken ct)
     {
-        var origin = new Uri(feedUrl.GetLeftPart(UriPartial.Authority));
+        // The feed's own host first, then each parent domain: feeds.blog.example.com -> blog.example.com -> example.com.
+        foreach (var origin in CandidateOrigins(feedUrl))
+        {
+            if (await GetForOriginAsync(origin, ct) is { } icon)
+            {
+                return icon;
+            }
+        }
+        return null;
+    }
+
+    private async Task<Favicon?> GetForOriginAsync(Uri origin, CancellationToken ct)
+    {
         var key = "favicon:" + origin;
         if (cache.TryGetValue(key, out Favicon? cached))
         {
@@ -35,6 +47,33 @@ public sealed partial class FaviconService(HttpClient http, IMemoryCache cache) 
         var icon = await FindAsync(origin, ct);
         cache.Set(key, icon, icon is null ? Missing : Found);
         return icon;
+    }
+
+    // Second-level labels that act like a public suffix under a two-letter country code (co.uk, com.au, ac.jp ...).
+    private static readonly HashSet<string> CountrySecondLevel =
+        new(["co", "com", "org", "net", "gov", "edu", "ac", "or", "ne", "go", "gob", "mil", "nom"], StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The feed's origin followed by its parent domains' origins (same scheme, default port), stopping at the registrable
+    /// domain. There is no public-suffix list here, so <c>co.uk</c>-style suffixes are recognised by a short rule.
+    /// Hosts that are IP addresses, single labels, or on a non-default port have no parents.
+    /// </summary>
+    internal static IEnumerable<Uri> CandidateOrigins(Uri feedUrl)
+    {
+        var own = new Uri(feedUrl.GetLeftPart(UriPartial.Authority));
+        yield return own;
+
+        if (!own.IsDefaultPort || own.HostNameType != UriHostNameType.Dns)
+        {
+            yield break;
+        }
+
+        var labels = own.IdnHost.Split('.', StringSplitOptions.RemoveEmptyEntries);
+        var registrable = labels.Length >= 3 && labels[^1].Length == 2 && CountrySecondLevel.Contains(labels[^2]) ? 3 : 2;
+        for (var skip = 1; labels.Length - skip >= registrable; skip++)
+        {
+            yield return new Uri($"{own.Scheme}://{string.Join('.', labels.Skip(skip))}");
+        }
     }
 
     private async Task<Favicon?> FindAsync(Uri origin, CancellationToken ct)

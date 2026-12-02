@@ -77,6 +77,56 @@ public sealed class FaviconServiceTests
     }
 
     [Fact]
+    public async Task SubdomainWithoutAnIcon_FallsBackToTheParentDomain()
+    {
+        _routes["https://example.com/favicon.ico"] = () => Bytes(Png);
+
+        var icon = await Create().GetAsync(new Uri("https://feeds.example.com/rss?token=secret"), default);
+
+        icon.Should().NotBeNull();
+        _requests.Select(u => u.Host).Distinct().Should().Equal("feeds.example.com", "example.com");
+        _requests.Should().OnlyContain(u => !u.ToString().Contains("secret"));
+    }
+
+    [Fact]
+    public async Task SubdomainWithItsOwnIcon_DoesNotLookAtTheParent()
+    {
+        _routes["https://feeds.example.com/favicon.ico"] = () => Bytes(Png);
+
+        await Create().GetAsync(FeedUrl, default);
+
+        _requests.Should().OnlyContain(u => u.Host == "feeds.example.com");
+    }
+
+    [Fact]
+    public async Task ParentLookups_AreCachedToo()
+    {
+        _routes["https://example.com/favicon.ico"] = () => Bytes(Png);
+        var service = Create();
+
+        await service.GetAsync(FeedUrl, default);
+        var count = _requests.Count;
+        (await service.GetAsync(new Uri("https://other.example.com/rss"), default)).Should().NotBeNull();
+
+        _requests.Skip(count).Select(u => u.Host).Should().OnlyContain(h => h == "other.example.com",
+            "example.com is already cached, so only the new subdomain is asked");
+    }
+
+    [Theory]
+    [InlineData("https://example.com/rss", "https://example.com/")]
+    [InlineData("https://feeds.example.com/rss", "https://feeds.example.com/ https://example.com/")]
+    [InlineData("http://a.b.example.com/x?y=1", "http://a.b.example.com/ http://b.example.com/ http://example.com/")]
+    [InlineData("https://feeds.example.co.uk/", "https://feeds.example.co.uk/ https://example.co.uk/")]
+    [InlineData("https://blog.example.com.au/", "https://blog.example.com.au/ https://example.com.au/")]
+    [InlineData("https://example.co.uk/", "https://example.co.uk/")]
+    [InlineData("https://feeds.example.com:8443/rss", "https://feeds.example.com:8443/")]
+    [InlineData("http://192.168.1.10/rss", "http://192.168.1.10/")]
+    [InlineData("http://nas/rss", "http://nas/")]
+    [InlineData("http://rss.nas.local/rss", "http://rss.nas.local/ http://nas.local/")]
+    public void CandidateOrigins_StopAtTheRegistrableDomain(string feedUrl, string expected) =>
+        string.Join(' ', FaviconService.CandidateOrigins(new Uri(feedUrl))).Should().Be(expected);
+
+    [Fact]
     public void Sniff_RecognisesRasterFormatsOnly()
     {
         FaviconService.Sniff([0, 0, 1, 0, 1]).Should().Be("image/x-icon");

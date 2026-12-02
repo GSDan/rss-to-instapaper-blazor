@@ -276,7 +276,7 @@ Response: `200 OK` with a single `FeedSummaryDto` (same shape as a `GET /api/fee
 
 ### `GET /api/feeds/{id}/favicon` [Authorize]
 The favicon of the site that hosts the feed. Response: `200 OK` with the image (`private, max-age=86400`) | `404` (not the caller's feed, or the site has no usable icon).
-- The server looks it up, so the browser never contacts the feed's host. Only the feed URL's origin is used: `/favicon.ico` first, then the `<link rel="icon">` on the home page. The feed's path and query (which often hold a private token) are never requested or exposed.
+- The server looks it up, so the browser never contacts the feed's host. Only the feed URL's origin is used: `/favicon.ico` first, then the `<link rel="icon">` on the home page. If the feed's host has no icon, each parent domain is tried in turn (`feeds.blog.example.com` → `blog.example.com` → `example.com`), same scheme, stopping at the registrable domain. A short rule recognises `co.uk`-style suffixes. IP addresses, single-label hosts and non-default ports have no parents. The feed's path and query (which often hold a private token) are never requested or exposed.
 - The type is decided from the image bytes (PNG, ICO, GIF, JPEG, WebP, at most 128 KB). SVG and anything else is refused, since SVG could run script if opened directly. Results are cached per origin: 24 hours when found, 1 hour when not.
 
 ### `POST /api/feeds/{id}/sync` [Authorize]
