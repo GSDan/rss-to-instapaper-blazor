@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using RssToInstapaper.Server.Persistence;
+using RssToInstapaper.Server.Persistence.Entities;
 
 namespace RssToInstapaper.Server.Tests.Infrastructure;
 
@@ -35,6 +36,21 @@ public sealed class TestWebApplicationFactory : WebApplicationFactory<Program>
             _connection.Open();
             services.AddDbContext<AppDbContext>(options => options.UseAppSqlite(_connection));
         });
+    }
+
+    /// <summary>
+    /// Marks the instance as provisioned directly in the database, skipping the wizard, so tests can reach
+    /// routes that return 428 before first-run setup. Idempotent.
+    /// </summary>
+    public async Task ProvisionAsync()
+    {
+        await using var scope = Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        if (!await db.AppSettings.AnyAsync())
+        {
+            db.AppSettings.Add(new AppSettings { IsProvisioned = true });
+            await db.SaveChangesAsync();
+        }
     }
 
     protected override void Dispose(bool disposing)

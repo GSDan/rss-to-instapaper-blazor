@@ -1,0 +1,102 @@
+using Microsoft.AspNetCore.Identity;
+using RssToInstapaper.Server.Persistence;
+using RssToInstapaper.Server.Persistence.Entities;
+using RssToInstapaper.Server.Security;
+using RssToInstapaper.Shared.Contracts;
+
+namespace RssToInstapaper.Server.Provisioning;
+
+/// <summary><c>/api/bootstrap</c> endpoints (specs/03-api-contracts.md §1, specs/01-architecture-srs.md §2).</summary>
+public static class BootstrapEndpoints
+{
+    public static IEndpointRouteBuilder MapBootstrapEndpoints(this IEndpointRouteBuilder app)
+    {
+        var group = app.MapGroup("/api/bootstrap").AllowAnonymous();
+
+        group.MapGet("/status", async (ISystemStateService systemState, CancellationToken ct) =>
+            TypedResults.Ok(new BootstrapStatusResponse(await systemState.IsProvisionedAsync(ct))));
+
+        group.MapPost("", BootstrapAsync);
+
+        return app;
+    }
+
+    private static async Task<IResult> BootstrapAsync(
+        BootstrapRequest request,
+        ISystemStateService systemState,
+        AppDbContext db,
+        UserManager<ApplicationUser> userManager,
+        SignInManager<ApplicationUser> signInManager,
+        ITokenEncryptionService encryption,
+        CancellationToken ct)
+    {
+        // Cheap rejection without taking the lock once setup is done.
+        if (await systemState.IsProvisionedAsync(ct))
+        {
+            return AlreadyProvisioned();
+        }
+
+        var (settings, errors) = BootstrapRequestValidator.Validate(request);
+        var admin = new ApplicationUser { UserName = settings.AdminUsername, Role = UserRole.Admin };
+
+        // Run Identity's password rules now so the wizard gets every field error in one response.
+        if (!string.IsNullOrEmpty(request.AdminPassword))
+        {
+            foreach (var validator in userManager.PasswordValidators)
+            {
+                var result = await validator.ValidateAsync(userManager, admin, request.AdminPassword);
+                foreach (var (field, messages) in BootstrapRequestValidator.MapIdentityErrors(result.Errors))
+                {
+                    errors[field] = [.. errors.GetValueOrDefault(field, []), .. messages];
+                }
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            return TypedResults.ValidationProblem(errors);
+        }
+
+        using var bootstrapLock = await systemState.AcquireBootstrapLockAsync(ct);
+
+        // Re-check under the lock: a concurrent request may have provisioned while we waited.
+        if (await systemState.IsProvisionedAsync(ct))
+        {
+            return AlreadyProvisioned();
+        }
+
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            var created = await userManager.CreateAsync(admin, request.AdminPassword);
+            if (!created.Succeeded)
+            {
+                return TypedResults.ValidationProblem(BootstrapRequestValidator.MapIdentityErrors(created.Errors));
+            }
+
+            db.AppSettings.Add(new AppSettings
+            {
+                Id = AppSettings.SingletonId,
+                IsProvisioned = true,
+                InstapaperClientId = settings.InstapaperClientId,
+                EncryptedInstapaperClientSecret = settings.InstapaperClientSecret is { } secret ? encryption.Protect(secret) : null,
+                PublicBaseUrl = settings.PublicBaseUrl,
+                UpdatedUtc = DateTime.UtcNow,
+            });
+            await db.SaveChangesAsync(ct);
+
+            await transaction.CommitAsync(ct);
+        }
+
+        systemState.MarkProvisioned();
+        await signInManager.SignInAsync(admin, isPersistent: true);
+
+
+        return TypedResults.Ok();
+    }
+
+    private static IResult AlreadyProvisioned() =>
+        TypedResults.Problem(
+            statusCode: StatusCodes.Status403Forbidden,
+            title: "Already provisioned",
+            detail: "First-run setup has already been completed.");
+}

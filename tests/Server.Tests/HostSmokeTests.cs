@@ -28,6 +28,7 @@ public sealed class HostSmokeTests : IClassFixture<TestWebApplicationFactory>
     [Fact]
     public async Task UnknownApiRoute_Returns404_InsteadOfSpaFallback()
     {
+        await _factory.ProvisionAsync(); // otherwise the provisioning gate answers 428 first
         var client = _factory.CreateClient();
 
         var response = await client.GetAsync("/api/does-not-exist");
