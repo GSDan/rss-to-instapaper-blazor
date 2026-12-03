@@ -3,135 +3,106 @@
 @using RssToInstapaper.Client.Http
 @inject HttpClient Http
 
-<div class="modal-backdrop fade show"></div>
-<div class="modal d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="add-feed-title" @onkeydown="OnKeyDown">
-    <div class="modal-dialog modal-dialog-scrollable">
-        <div class="modal-content">
-            <EditForm EditContext="_context" OnSubmit="OnSubmitAsync">
-                <DataAnnotationsValidator />
-                <div class="modal-header">
-                    <h2 id="add-feed-title" class="modal-title h5">Add feed</h2>
-                    <button type="button" class="btn-close" aria-label="Close" @onclick="Close" disabled="@_submitting"></button>
+@* The form lives inside the dialog content (dialogs render in MudDialogProvider, outside this component's tree);
+   the footer's submit button points at it through the HTML form attribute. *@
+<MudDialog Visible="Visible" VisibleChanged="OnVisibleChanged" Options="Options">
+    <TitleContent>
+        <MudText Typo="Typo.h6" HtmlTag="h2">Add feed</MudText>
+    </TitleContent>
+    <DialogContent>
+        <EditForm id="add-feed-form" EditContext="_context" OnSubmit="OnSubmitAsync">
+            <DataAnnotationsValidator />
+
+            @foreach (var error in _generalErrors)
+            {
+                <MudAlert Severity="Severity.Error" Class="mb-3" role="alert">@error</MudAlert>
+            }
+
+            <MudTextField @bind-Value="_model.FeedUrl" For="() => _model.FeedUrl" Label="Feed URL" Variant="Variant.Outlined"
+                          InputType="InputType.Url" AutoFocus="true" autocomplete="off" Class="mb-3"
+                          HelperText="@(!_revealed && !_inspecting && _inspectError is null ? "Enter the feed address and we'll check it and fill in the rest." : null)" />
+            @if (_inspecting)
+            {
+                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mb-3">Checking feed…</MudText>
+            }
+            @if (_inspectError is not null)
+            {
+                <MudText Typo="Typo.body2" Color="Color.Error" Class="mb-3" role="alert">@_inspectError</MudText>
+            }
+
+            @if (_revealed)
+            {
+                <MudTextField @bind-Value="_model.Title" For="() => _model.Title" Label="Title" Variant="Variant.Outlined" Class="mb-3" />
+
+                <MudText Typo="Typo.subtitle2" Class="mb-1">Import articles from the past</MudText>
+                <div class="d-flex gap-2">
+                    <MudNumericField T="int" Value="_model.BackfillValue" ValueChanged="v => OnBackfillChanged(() => _model.BackfillValue = v)"
+                                     For="() => _model.BackfillValue" Variant="Variant.Outlined" Style="max-width: 7rem" Min="1" Max="Backfill.MaxValue"
+                                     aria-label="Backfill amount" />
+                    <MudSelect T="BackfillUnit" Value="_model.BackfillUnit" ValueChanged="u => OnBackfillChanged(() => _model.BackfillUnit = u)"
+                               Variant="Variant.Outlined" aria-label="Backfill unit">
+                        @foreach (var unit in Enum.GetValues<BackfillUnit>())
+                        {
+                            <MudSelectItem T="BackfillUnit" Value="unit">@unit</MudSelectItem>
+                        }
+                    </MudSelect>
                 </div>
-                <div class="modal-body">
-                    @foreach (var error in _generalErrors)
-                    {
-                        <div class="alert alert-danger" role="alert">@error</div>
-                    }
+                @if (_inspection is not null)
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mb-3" role="status">
+                        Import last @_model.BackfillValue @_model.BackfillUnit.ToString().ToLowerInvariant()
+                        (@_inspection.ItemsMatchingBackfill of @_inspection.TotalItemsInFeed items found)
+                    </MudText>
+                }
 
-                    <div class="mb-3">
-                        <label for="feed-url" class="form-label">Feed URL</label>
-                        <InputText id="feed-url" type="url" class="form-control" autocomplete="off" autofocus
-                                   @bind-Value="_model.FeedUrl" @onblur="InspectAsync" />
-                        <ValidationMessage For="() => _model.FeedUrl" />
-                        @if (_inspecting)
+                <MudSelect T="int" @bind-Value="_model.PollIntervalMinutes" For="() => _model.PollIntervalMinutes"
+                           Label="Check for new articles" Variant="Variant.Outlined" Class="mb-3">
+                    @foreach (var (minutes, label) in AddFeedModel.PollIntervals)
+                    {
+                        <MudSelectItem T="int" Value="minutes">@label</MudSelectItem>
+                    }
+                </MudSelect>
+
+                <MudText Typo="Typo.subtitle2">What to send to Instapaper</MudText>
+                <MudRadioGroup T="bool" @bind-Value="_model.PreferFeedContent">
+                    <MudRadio T="bool" Value="false" Color="Color.Primary">Send the URL only (Instapaper fetches the page)</MudRadio>
+                    <MudRadio T="bool" Value="true" Color="Color.Primary">Push the article content from the feed</MudRadio>
+                </MudRadioGroup>
+
+                @if (_inspection is { HasFullContentBodies: false } inspection)
+                {
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2" role="status">
+                        @inspection.Warning
+                        @if (_model.PreferFeedContent)
                         {
-                            <div class="form-text">Checking feed…</div>
+                            <MudCheckBox T="bool" @bind-Value="_model.FallbackToUrlIfContentMissing" Color="Color.Primary" Dense="true">Fall back to URL scrape if full content is missing</MudCheckBox>
                         }
-                        @if (_inspectError is not null)
-                        {
-                            <div class="text-danger small mt-1" role="alert">@_inspectError</div>
-                        }
-                        @if (!_revealed && !_inspecting && _inspectError is null)
-                        {
-                            <div class="form-text">Enter the feed address and we'll check it and fill in the rest.</div>
-                        }
-                    </div>
-
-                    @if (_revealed)
-                    {
-                    <div class="mb-3">
-                        <label for="feed-title" class="form-label">Title</label>
-                        <InputText id="feed-title" class="form-control" @bind-Value="_model.Title" />
-                        <ValidationMessage For="() => _model.Title" />
-                    </div>
-
-                    <div class="mb-3">
-                        <label for="backfill-value" class="form-label">Import articles from the past</label>
-                        <div class="input-group">
-                            <InputNumber id="backfill-value" class="form-control" style="max-width: 6rem"
-                                         Value="_model.BackfillValue" ValueExpression="() => _model.BackfillValue"
-                                         ValueChanged="(int v) => OnBackfillChanged(() => _model.BackfillValue = v)" />
-                            <InputSelect class="form-select" aria-label="Backfill unit"
-                                         Value="_model.BackfillUnit" ValueExpression="() => _model.BackfillUnit"
-                                         ValueChanged="(BackfillUnit u) => OnBackfillChanged(() => _model.BackfillUnit = u)">
-                                @foreach (var unit in Enum.GetValues<BackfillUnit>())
-                                {
-                                    <option value="@unit">@unit</option>
-                                }
-                            </InputSelect>
-                        </div>
-                        <ValidationMessage For="() => _model.BackfillValue" />
-                        @if (_inspection is not null)
-                        {
-                            <div class="form-text" role="status">
-                                Import last @_model.BackfillValue @_model.BackfillUnit.ToString().ToLowerInvariant()
-                                (@_inspection.ItemsMatchingBackfill of @_inspection.TotalItemsInFeed items found)
-                            </div>
-                        }
-                    </div>
-
-                    <div class="mb-3">
-                        <label for="poll-interval" class="form-label">Check for new articles</label>
-                        <InputSelect id="poll-interval" class="form-select" @bind-Value="_model.PollIntervalMinutes">
-                            @foreach (var (minutes, label) in AddFeedModel.PollIntervals)
-                            {
-                                <option value="@minutes">@label</option>
-                            }
-                        </InputSelect>
-                        <ValidationMessage For="() => _model.PollIntervalMinutes" />
-                    </div>
-
-                    <fieldset class="mb-2">
-                        <legend class="form-label fs-6">What to send to Instapaper</legend>
-                        <div class="form-check">
-                            <input class="form-check-input" type="radio" name="content-mode" id="mode-url"
-                                   checked="@(!_model.PreferFeedContent)" @onchange="() => _model.PreferFeedContent = false" />
-                            <label class="form-check-label" for="mode-url">Send the URL only (Instapaper fetches the page)</label>
-                        </div>
-                        <div class="form-check">
-                            <input class="form-check-input" type="radio" name="content-mode" id="mode-content"
-                                   checked="@_model.PreferFeedContent" @onchange="() => _model.PreferFeedContent = true" />
-                            <label class="form-check-label" for="mode-content">Push the article content from the feed</label>
-                        </div>
-                    </fieldset>
-
-                    @if (_inspection is { HasFullContentBodies: false } inspection)
-                    {
-                        <div class="alert alert-warning small" role="status">
-                            @inspection.Warning
-                            @if (_model.PreferFeedContent)
-                            {
-                                <div class="form-check mt-2">
-                                    <InputCheckbox id="fallback" class="form-check-input" @bind-Value="_model.FallbackToUrlIfContentMissing" />
-                                    <label class="form-check-label" for="fallback">Fall back to URL scrape if full content is missing</label>
-                                </div>
-                            }
-                        </div>
-                    }
-                    }
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-outline-secondary" @onclick="Close" disabled="@_submitting">Cancel</button>
-                    @if (_revealed)
-                    {
-                        <button type="submit" class="btn btn-primary" disabled="@(_submitting || _inspecting)">@(_submitting ? "Adding…" : "Add feed")</button>
-                    }
-                    else
-                    {
-                        <button type="submit" class="btn btn-primary" disabled="@(_inspecting || !_model.HasInspectableUrl)">@(_inspecting ? "Checking…" : "Check feed")</button>
-                    }
-                </div>
-            </EditForm>
-        </div>
-    </div>
-</div>
+                    </MudAlert>
+                }
+            }
+        </EditForm>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Outlined" OnClick="Close" Disabled="_submitting">Cancel</MudButton>
+        @if (_revealed)
+        {
+            <MudButton ButtonType="ButtonType.Submit" form="add-feed-form" Variant="Variant.Filled" Color="Color.Primary"
+                       Disabled="@(_submitting || _inspecting)">@(_submitting ? "Adding…" : "Add feed")</MudButton>
+        }
+        else
+        {
+            <MudButton ButtonType="ButtonType.Submit" form="add-feed-form" Variant="Variant.Filled" Color="Color.Primary"
+                       Disabled="_inspecting">@(_inspecting ? "Checking…" : "Check feed")</MudButton>
+        }
+    </DialogActions>
+</MudDialog>
 
 @code {
+    [Parameter] public bool Visible { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
     [Parameter] public EventCallback<FeedSummaryDto> OnAdded { get; set; }
 
-    private readonly AddFeedModel _model = new();
+    private AddFeedModel _model = new();
     private EditContext _context = default!;
     private ServerValidation _serverValidation = default!;
     private readonly List<string> _generalErrors = [];
@@ -144,15 +115,43 @@
     /// <summary>The rest of the form appears once the feed has been checked (or couldn't be checked but may still be added).</summary>
     private bool _revealed;
 
-    protected override void OnInitialized()
+    private bool _wasVisible;
+
+    // The dialog stays mounted and is shown/hidden through Visible; each time it opens it starts from a blank form.
+    protected override void OnParametersSet()
     {
+        if (Visible && !_wasVisible)
+        {
+            Reset();
+        }
+        _wasVisible = Visible;
+    }
+
+    private void Reset()
+    {
+        _model = new AddFeedModel();
+        _generalErrors.Clear();
+        _inspection = null;
+        _inspectError = null;
+        _inspectedUrl = null;
+        _inspecting = false;
+        _submitting = false;
+        _revealed = false;
         _context = new EditContext(_model);
         _serverValidation = new ServerValidation(_context, AddFeedModel.ServerFields);
     }
 
     private Task Close() => _submitting ? Task.CompletedTask : OnClose.InvokeAsync();
 
-    private Task OnKeyDown(KeyboardEventArgs e) => e.Key == "Escape" ? Close() : Task.CompletedTask;
+    private DialogOptions Options => new()
+    {
+        CloseOnEscapeKey = !_submitting,
+        BackdropClick = false,
+        MaxWidth = MaxWidth.Small,
+        FullWidth = true,
+    };
+
+    private Task OnVisibleChanged(bool visible) => visible ? Task.CompletedTask : Close();
 
     private async Task OnBackfillChanged(Action apply)
     {
@@ -180,6 +179,11 @@
     private async Task InspectAsync(bool force)
     {
         var url = _model.FeedUrl.Trim();
+        if (force && !_revealed && !_model.HasInspectableUrl)
+        {
+            _inspectError = "Enter the feed URL, starting with http:// or https://.";
+            return;
+        }
         if (!_model.HasInspectableUrl || _submitting || (!force && url == _inspectedUrl))
         {
             return;

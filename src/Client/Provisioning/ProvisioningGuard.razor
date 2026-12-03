@@ -10,11 +10,11 @@
 *@
 @if (_error is not null)
 {
-    <div class="container py-5" role="alert">
-        <h1 class="h4">Can't reach the server</h1>
-        <p class="text-muted">@_error</p>
-        <button class="btn btn-primary" @onclick="RetryAsync">Retry</button>
-    </div>
+    <MudContainer MaxWidth="MaxWidth.Small" Class="my-8" role="alert">
+        <MudText Typo="Typo.h5" HtmlTag="h1">Can't reach the server</MudText>
+        <MudText Color="Color.Secondary" Class="mb-3">@_error</MudText>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="RetryAsync">Retry</MudButton>
+    </MudContainer>
 }
 else if (_ready)
 {

@@ -8,168 +8,138 @@
 
 <PageTitle>@(_feed?.Title ?? "Feed") - RSS to Instapaper</PageTitle>
 
-<p class="mb-3"><a href="">&larr; Dashboard</a></p>
+<MudButton Href="/" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Class="mb-3">Dashboard</MudButton>
 
 @if (_notFound)
 {
-    <div class="alert alert-warning" role="alert">This feed does not exist.</div>
+    <MudAlert Severity="Severity.Warning" role="alert">This feed does not exist.</MudAlert>
 }
 else if (_loadFailed)
 {
-    <div class="alert alert-danger" role="alert">
+    <MudAlert Severity="Severity.Error" role="alert">
         Could not load this feed.
-        <button type="button" class="btn btn-link p-0 align-baseline" @onclick="LoadAsync">Retry</button>
-    </div>
+        <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Inherit" OnClick="LoadAsync">Retry</MudButton>
+    </MudAlert>
 }
 else if (_feed is null || _articles is null)
 {
-    <p class="text-muted">Loading…</p>
+    <MudText Color="Color.Secondary">Loading…</MudText>
 }
 else
 {
-    <div class="d-flex align-items-center gap-2 mb-1">
+    <div class="d-flex align-center gap-2 mb-1">
         <FeedFavicon FeedId="_feed.Id" />
-        <h1 class="h3 mb-0">@_feed.Title</h1>
-        <span class="badge @BadgeClass(_feed.HealthStatus)">@_feed.HealthStatus</span>
-        <span class="ms-auto d-flex align-items-center gap-1">
-            <SyncButton State="_feed.SyncState" Busy="_syncRequested" OnClick="RequestSyncAsync" />
-        </span>
-        <button type="button" class="btn btn-outline-secondary btn-sm icon-button" title="Edit feed" aria-label="Edit feed" @onclick="() => _showEdit = true">
-            @* edit: Google Material Symbols (outlined, weight 400), Apache License 2.0 *@
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960" aria-hidden="true"><path d="M200-200h57l391-391-57-57-391 391v57Zm-80 80v-170l528-527q12-11 26.5-17t30.5-6q16 0 31 6t26 18l55 56q12 11 17.5 26t5.5 30q0 16-5.5 30.5T817-647L290-120H120Zm640-584-56-56 56 56Zm-141 85-28-29 57 57-29-28Z"/></svg>
-        </button>
-        <button type="button" class="btn btn-danger btn-sm delete-button" title="Delete feed" aria-label="Delete feed" @onclick="() => _confirmDelete = true">
-            @* delete_forever: Google Material Symbols (outlined, weight 400), Apache License 2.0 *@
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960" aria-hidden="true"><path d="M376-300l104-104 104 104 56-56-104-104 104-104-56-56-104 104-104-104-56 56 104 104-104 104 56 56Zm-96 180q-33 0-56.5-23.5T200-200v-520h-40v-80h200v-40h240v40h200v80h-40v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520Zm-400 0v520-520Z"/></svg>
-        </button>
+        <MudText Typo="Typo.h4" HtmlTag="h1">@_feed.Title</MudText>
+        <MudChip T="string" Size="Size.Small" Color="@HealthColor(_feed.HealthStatus)" Variant="Variant.Filled">@_feed.HealthStatus</MudChip>
+        <MudSpacer />
+        <SyncButton State="_feed.SyncState" Busy="_syncRequested" OnClick="RequestSyncAsync" />
+        <MudIconButton Icon="@Icons.Material.Filled.Edit" Variant="Variant.Outlined" Size="Size.Small"
+                       title="Edit feed" aria-label="Edit feed" OnClick="() => _showEdit = true" />
+        <MudIconButton Icon="@Icons.Material.Filled.DeleteForever" Variant="Variant.Filled" Color="Color.Error" Size="Size.Small"
+                       title="Delete feed" aria-label="Delete feed" OnClick="() => _confirmDelete = true" />
     </div>
-    <p class="text-muted small mb-1">@FeedUrlMask.Mask(_feed.FeedUrl)</p>
-    <p class="small mb-3">
+    <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-1">@FeedUrlMask.Mask(_feed.FeedUrl)</MudText>
+    <MudText Typo="Typo.body2" Class="mb-3">
         @_feed.PushedArticlesCount of @_feed.TotalArticlesTracked articles synced
         &middot; Last poll: @if (_feed.LastPolledUtc is { } polled) { <RelativeTimeText Utc="polled" /> } else { <text>not yet</text> }
-    </p>
+    </MudText>
     @if (_feed.LastErrorMessage is { } feedError)
     {
-        <p class="small text-danger">@feedError</p>
+        <MudText Typo="Typo.body2" Color="Color.Error" Class="mb-3">@feedError</MudText>
     }
 
-    <div class="d-flex align-items-center gap-2 mb-3">
-        <label for="status-filter" class="form-label mb-0">Status</label>
-        <select id="status-filter" class="form-select form-select-sm w-auto" value="@_filter" @onchange="OnFilterChanged">
-            @foreach (var option in Filters)
-            {
-                <option value="@option">@option</option>
-            }
-        </select>
-    </div>
+    <MudSelect T="string" Label="Status" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 12rem" Class="mb-3"
+               Value="_filter" ValueChanged="OnFilterChanged">
+        @foreach (var option in Filters)
+        {
+            <MudSelectItem T="string" Value="@option">@option</MudSelectItem>
+        }
+    </MudSelect>
 
     @if (_articleSyncMessage is { } syncMessage)
     {
-        <div class="alert alert-warning" role="alert">@syncMessage</div>
+        <MudAlert Severity="Severity.Warning" Class="mb-3" role="alert">@syncMessage</MudAlert>
     }
 
     @if (_articles.Items.Count == 0)
     {
-        <p class="text-muted">No articles@(_filter == "All" ? " yet." : " with this status.")</p>
+        <MudText Color="Color.Secondary">No articles@(_filter == "All" ? " yet." : " with this status.")</MudText>
     }
     else
     {
-        <div class="table-responsive">
-            <table class="table align-middle">
-                <thead>
-                    <tr><th>Published</th><th>Article</th><th>Delivery</th><th>Status</th><th></th></tr>
-                </thead>
-                <tbody>
-                    @foreach (var article in _articles.Items)
+        <MudTable T="FeedArticleDto" Items="_articles.Items" Hover="true" Elevation="1" Class="mb-3">
+            <HeaderContent>
+                <MudTh>Published</MudTh>
+                <MudTh>Article</MudTh>
+                <MudTh>Delivery</MudTh>
+                <MudTh>Status</MudTh>
+                <MudTh></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Published" Style="white-space: nowrap"><RelativeTimeText Utc="context.PublishedUtc" /></MudTd>
+                <MudTd DataLabel="Article">
+                    @if (IsHttp(context.ArticleUrl))
                     {
-                        <tr @key="article.Id">
-                            <td class="text-nowrap"><RelativeTimeText Utc="article.PublishedUtc" /></td>
-                            <td>
-                                @if (IsHttp(article.ArticleUrl))
-                                {
-                                    <a href="@article.ArticleUrl" target="_blank" rel="noopener noreferrer">@Display(article)</a>
-                                }
-                                else
-                                {
-                                    @Display(article)
-                                }
-                            </td>
-                            <td>@DeliveryLabel(article.DeliveryType)</td>
-                            <td>
-                                <span class="badge @StatusClass(article)" title="@article.LastErrorMessage">@StatusLabel(article)</span>
-                                @if (article.Status == "Pending" && article.RetryCount > 0 && article.NextRetryUtc is { } next)
-                                {
-                                    <div class="small text-muted">next try <RelativeTimeText Utc="next" /></div>
-                                }
-                                @if (article.LastErrorMessage is { } error && (article.Status == "Pending" || article.Status == "Failed"))
-                                {
-                                    <div class="small text-danger">@error</div>
-                                }
-                            </td>
-                            <td class="text-end">
-                                @* Icons: Google Material Symbols (outlined, weight 400), Apache License 2.0 *@
-                                @if (article.Status != "Pushed")
-                                {
-                                <button type="button" class="btn btn-link p-1 article-sync-button" title="Sync this article now" aria-label="Sync this article now"
-                                        disabled="@_syncingArticles.Contains(article.Id)" @onclick="() => SyncArticleAsync(article.Id)">
-                                    @if (_syncingArticles.Contains(article.Id))
-                                    {
-                                        @* progress_activity *@
-                                        <svg class="spin" xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960" aria-hidden="true"><path d="M323-111q-73-31-127-85t-85-127q-31-73-31-157t31-157q31-73 85-127t127-85q73-31 157-31 12 0 21 9t9 21q0 12-9 21t-21 9q-141 0-240.5 99.5T140-480q0 141 99.5 240.5T480-140q141 0 240.5-99.5T820-480q0-12 9-21t21-9q12 0 21 9t9 21q0 84-31 157t-85 127q-54 54-127 85T480-80q-84 0-157-31Z"/></svg>
-                                    }
-                                    else
-                                    {
-                                        @* sync *@
-                                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960" aria-hidden="true"><path d="M167-160v-60h130l-15-12q-64-51-93-111t-29-134q0-106 62.5-190.5T387-784v62q-75 29-121 96.5T220-477q0 63 23.5 109.5T307-287l30 21v-124h60v230H167Zm407-15v-63q76-29 121-96.5T740-483q0-48-23.5-97.5T655-668l-29-26v124h-60v-230h230v60H665l15 14q60 56 90 120t30 123q0 106-62 191T574-175Z"/></svg>
-                                    }
-                                </button>
-                                }
-                            </td>
-                        </tr>
+                        <MudLink Href="@context.ArticleUrl" Target="_blank" rel="noopener noreferrer">@Display(context)</MudLink>
                     }
-                </tbody>
-            </table>
-        </div>
+                    else
+                    {
+                        @Display(context)
+                    }
+                </MudTd>
+                <MudTd DataLabel="Delivery">@DeliveryLabel(context.DeliveryType)</MudTd>
+                <MudTd DataLabel="Status">
+                    <MudChip T="string" Size="Size.Small" Color="@StatusColor(context)" Variant="Variant.Filled" title="@context.LastErrorMessage">@StatusLabel(context)</MudChip>
+                    @if (context.Status == "Pending" && context.RetryCount > 0 && context.NextRetryUtc is { } next)
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">next try <RelativeTimeText Utc="next" /></MudText>
+                    }
+                    @if (context.LastErrorMessage is { } error && (context.Status == "Pending" || context.Status == "Failed"))
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block">@error</MudText>
+                    }
+                </MudTd>
+                <MudTd Style="text-align: end">
+                    @if (context.Status != "Pushed")
+                    {
+                        var syncing = _syncingArticles.Contains(context.Id);
+                        var articleId = context.Id;
+                        <MudIconButton Icon="@Icons.Material.Filled.Sync" Color="Color.Info" Class="@(syncing ? "spin" : null)"
+                                       title="Sync this article now" aria-label="Sync this article now"
+                                       Disabled="syncing" OnClick="() => SyncArticleAsync(articleId)" />
+                    }
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
 
-        <div class="d-flex justify-content-between align-items-center">
-            <span class="small text-muted">@_articles.TotalCount article@(_articles.TotalCount == 1 ? "" : "s"), page @_articles.Page of @PageCount</span>
-            <div class="btn-group">
-                <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(_articles.Page <= 1)" @onclick="() => GoToAsync(_articles.Page - 1)">Previous</button>
-                <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(_articles.Page >= PageCount)" @onclick="() => GoToAsync(_articles.Page + 1)">Next</button>
-            </div>
+        <div class="d-flex justify-space-between align-center">
+            <MudText Typo="Typo.body2" Color="Color.Secondary">@_articles.TotalCount article@(_articles.TotalCount == 1 ? "" : "s"), page @_articles.Page of @PageCount</MudText>
+            <MudPagination Count="PageCount" Selected="_articles.Page" SelectedChanged="GoToAsync" Size="Size.Small" />
         </div>
     }
 }
 
-@if (_showEdit && _feed is not null)
+@if (_feed is not null)
 {
-    <EditFeedModal Feed="_feed" OnClose="() => _showEdit = false" OnSaved="OnSaved" />
+    <EditFeedModal Visible="_showEdit" Feed="_feed" OnClose="() => _showEdit = false" OnSaved="OnSaved" />
 }
 
-@if (_confirmDelete)
-{
-    <div class="modal-backdrop fade show"></div>
-    <div class="modal d-block" tabindex="-1" role="alertdialog" aria-modal="true" aria-labelledby="delete-feed-title" aria-describedby="delete-feed-text">
-        <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h2 id="delete-feed-title" class="modal-title h5">Delete this feed?</h2>
-                </div>
-                <div class="modal-body">
-                    <p id="delete-feed-text" class="mb-0">Any synced articles will remain in your Instapaper account.</p>
-                    @if (_deleteFailed)
-                    {
-                        <div class="alert alert-danger mt-3 mb-0" role="alert">Could not delete the feed. Try again.</div>
-                    }
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" disabled="@_deleting" @onclick="CancelDelete">Cancel</button>
-                    <button type="button" class="btn btn-danger" disabled="@_deleting" @onclick="DeleteAsync">Delete</button>
-                </div>
-            </div>
-        </div>
-    </div>
-}
+<MudDialog Visible="_confirmDelete" Options="_deleteOptions" role="alertdialog">
+    <TitleContent>
+        <MudText Typo="Typo.h6" HtmlTag="h2">Delete this feed?</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudText>Any synced articles will remain in your Instapaper account.</MudText>
+        @if (_deleteFailed)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3" role="alert">Could not delete the feed. Try again.</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Filled" Disabled="_deleting" OnClick="CancelDelete">Cancel</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="_deleting" OnClick="DeleteAsync">Delete</MudButton>
+    </DialogActions>
+</MudDialog>
 
 @code {
     private bool _showEdit;
@@ -181,6 +151,7 @@ else
     private bool _confirmDelete;
     private bool _deleting;
     private bool _deleteFailed;
+    private readonly DialogOptions _deleteOptions = new() { CloseOnEscapeKey = false, BackdropClick = false, MaxWidth = MaxWidth.ExtraSmall, FullWidth = true };
 
     private const int PageSize = 20;
     private static readonly string[] Filters = ["All", "Pending", "Pushed", "Failed", "Skipped"];
@@ -428,9 +399,9 @@ else
         }
     }
 
-    private async Task OnFilterChanged(ChangeEventArgs e)
+    private async Task OnFilterChanged(string? value)
     {
-        _filter = e.Value?.ToString() ?? "All";
+        _filter = value ?? "All";
         await GoToAsync(1);
     }
 
@@ -468,19 +439,19 @@ else
         _ => "Pending",
     };
 
-    private static string StatusClass(FeedArticleDto a) => a.Status switch
+    private static Color StatusColor(FeedArticleDto a) => a.Status switch
     {
-        "Pushed" => "text-bg-success",
-        "Failed" => "text-bg-danger",
-        "SkippedBacklog" => "text-bg-secondary",
-        _ when a.RetryCount > 0 => "text-bg-warning",
-        _ => "text-bg-info",
+        "Pushed" => Color.Success,
+        "Failed" => Color.Error,
+        "SkippedBacklog" => Color.Default,
+        _ when a.RetryCount > 0 => Color.Warning,
+        _ => Color.Info,
     };
 
-    private static string BadgeClass(string status) => status switch
+    private static Color HealthColor(string status) => status switch
     {
-        "Healthy" => "text-bg-success",
-        "Warning" => "text-bg-warning",
-        _ => "text-bg-danger",
+        "Healthy" => Color.Success,
+        "Warning" => Color.Warning,
+        _ => Color.Error,
     };
 }

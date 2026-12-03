@@ -3,7 +3,7 @@
 @* The server looks the icon up (by the feed's origin only) and returns 404 when the site has none; then nothing is shown. *@
 @if (_src is not null)
 {
-    <img src="@_src" width="20" height="20" alt="" class="flex-shrink-0 rounded-1" />
+    <img src="@_src" width="20" height="20" alt="" style="flex-shrink: 0; border-radius: 4px" />
 }
 
 @code {

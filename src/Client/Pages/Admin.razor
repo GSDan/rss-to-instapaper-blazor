@@ -10,100 +10,88 @@
 
 <PageTitle>Admin - RSS to Instapaper</PageTitle>
 
-<h1 class="h3 mb-4">Admin</h1>
+<MudText Typo="Typo.h4" HtmlTag="h1" Class="mb-4">Admin</MudText>
 
 @if (_loadError is not null)
 {
-    <div class="alert alert-danger" role="alert">@_loadError</div>
+    <MudAlert Severity="Severity.Error" Class="mb-4" role="alert">@_loadError</MudAlert>
 }
 
 @* ---------------------------------------------------------------- Invites *@
-<section class="card mb-4" aria-labelledby="invites-heading">
-    <div class="card-body">
-        <h2 id="invites-heading" class="h5 card-title">Invite a user</h2>
-        <p class="text-muted small">Each link works once and creates a regular (non-admin) account.</p>
+<MudCard Class="mb-4" aria-labelledby="invites-heading">
+    <MudCardContent>
+        <MudText Typo="Typo.h6" HtmlTag="h2" id="invites-heading">Invite a user</MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">Each link works once and creates a regular (non-admin) account.</MudText>
 
-        <div class="d-flex flex-wrap align-items-end gap-2 mb-3">
-            <div>
-                <label for="invite-days" class="form-label">Expires after (days)</label>
-                <input id="invite-days" type="number" class="form-control" style="width: 8rem"
-                       min="@CreateInviteRequest.MinDays" max="@CreateInviteRequest.MaxDays" @bind="_inviteDays" />
-            </div>
-            <button type="button" class="btn btn-primary" @onclick="CreateInviteAsync" disabled="@_creatingInvite">
+        <div class="d-flex flex-wrap align-end gap-2 mb-3">
+            <MudNumericField T="int" @bind-Value="_inviteDays" Label="Expires after (days)" Variant="Variant.Outlined"
+                             Min="CreateInviteRequest.MinDays" Max="CreateInviteRequest.MaxDays" Style="width: 12rem" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="CreateInviteAsync" Disabled="_creatingInvite">
                 @(_creatingInvite ? "Generating…" : "Generate invite link")
-            </button>
+            </MudButton>
         </div>
 
         @if (_inviteError is not null)
         {
-            <div class="alert alert-danger" role="alert">@_inviteError</div>
+            <MudAlert Severity="Severity.Error" role="alert">@_inviteError</MudAlert>
         }
 
         @if (_inviteLink is not null)
         {
-            <div class="alert alert-info mb-0" role="status">
-                <p class="mb-2">
+            <MudAlert Severity="Severity.Info" role="status">
+                <MudText Class="mb-2">
                     Send this link to the new user. <strong>It is shown only once</strong> and expires
                     @_inviteExpires?.ToLocalTime().ToString("f", CultureInfo.CurrentCulture).
-                </p>
-                <div class="input-group">
-                    <input id="invite-link" class="form-control font-monospace" readonly value="@_inviteLink"
-                           aria-label="Invite link" onfocus="this.select()" />
-                    <button type="button" class="btn btn-outline-secondary" @onclick="CopyInviteAsync">@_copyLabel</button>
+                </MudText>
+                <div class="d-flex gap-2 align-center">
+                    <MudTextField T="string" Value="_inviteLink" ReadOnly="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                  aria-label="Invite link" Style="font-family: monospace" />
+                    <MudButton Variant="Variant.Outlined" OnClick="CopyInviteAsync">@_copyLabel</MudButton>
                 </div>
-            </div>
+            </MudAlert>
         }
-    </div>
-</section>
+    </MudCardContent>
+</MudCard>
 
 @* ---------------------------------------------------------------- Users *@
-<section class="card mb-4" aria-labelledby="users-heading">
-    <div class="card-body">
-        <h2 id="users-heading" class="h5 card-title">Users</h2>
+<MudCard Class="mb-4" aria-labelledby="users-heading">
+    <MudCardContent>
+        <MudText Typo="Typo.h6" HtmlTag="h2" id="users-heading" Class="mb-2">Users</MudText>
 
         @if (_users is null)
         {
-            <p class="text-muted">Loading…</p>
+            <MudText Color="Color.Secondary">Loading…</MudText>
         }
         else
         {
-            <div class="table-responsive">
-                <table class="table table-sm align-middle mb-0">
-                    <thead>
-                        <tr>
-                            <th scope="col">Username</th>
-                            <th scope="col">Role</th>
-                            <th scope="col">Created</th>
-                            <th scope="col">Instapaper</th>
-                            <th scope="col" class="text-end">Feeds</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var user in _users)
-                        {
-                            <tr>
-                                <td>@user.Username</td>
-                                <td>@user.Role</td>
-                                <td>@user.CreatedUtc.ToLocalTime().ToString("d", CultureInfo.CurrentCulture)</td>
-                                <td>@(user.HasInstapaperCredentials ? "Connected" : "Not connected")</td>
-                                <td class="text-end">@user.FeedCount</td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
+            <MudTable T="AdminUserResponse" Items="_users" Dense="true" Elevation="0">
+                <HeaderContent>
+                    <MudTh>Username</MudTh>
+                    <MudTh>Role</MudTh>
+                    <MudTh>Created</MudTh>
+                    <MudTh>Instapaper</MudTh>
+                    <MudTh Style="text-align: end">Feeds</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Username">@context.Username</MudTd>
+                    <MudTd DataLabel="Role">@context.Role</MudTd>
+                    <MudTd DataLabel="Created">@context.CreatedUtc.ToLocalTime().ToString("d", CultureInfo.CurrentCulture)</MudTd>
+                    <MudTd DataLabel="Instapaper">@(context.HasInstapaperCredentials ? "Connected" : "Not connected")</MudTd>
+                    <MudTd DataLabel="Feeds" Style="text-align: end">@context.FeedCount</MudTd>
+                </RowTemplate>
+            </MudTable>
         }
-    </div>
-</section>
+    </MudCardContent>
+</MudCard>
 
 @* ---------------------------------------------------------------- Instapaper OAuth app *@
-<section class="card mb-4" aria-labelledby="oauth-heading">
-    <div class="card-body">
-        <h2 id="oauth-heading" class="h5 card-title">Instapaper OAuth app</h2>
-        <p class="text-muted small">
+<MudCard Class="mb-4" aria-labelledby="oauth-heading">
+    <MudCardContent>
+        <MudText Typo="Typo.h6" HtmlTag="h2" id="oauth-heading">Instapaper OAuth app</MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
             Enables the "Connect Instapaper" button for users. Without it, users can still paste an access token.
             Clear the Client ID to turn it off.
-        </p>
+        </MudText>
 
         @if (_settingsModel is not null)
         {
@@ -112,55 +100,43 @@
 
                 @if (_settingsSaved)
                 {
-                    <div class="alert alert-success" role="status">Settings saved.</div>
+                    <MudAlert Severity="Severity.Success" Class="mb-3" role="status">Settings saved.</MudAlert>
                 }
                 @foreach (var error in _settingsErrors)
                 {
-                    <div class="alert alert-danger" role="alert">@error</div>
+                    <MudAlert Severity="Severity.Error" Class="mb-3" role="alert">@error</MudAlert>
                 }
 
-                <fieldset disabled="@_savingSettings" style="max-width: 36rem">
-                    <div class="mb-3">
-                        <label for="client-id" class="form-label">Client ID</label>
-                        <InputText id="client-id" class="form-control" autocomplete="off" spellcheck="false"
-                                   @bind-Value="_settingsModel.InstapaperClientId" />
-                        <ValidationMessage For="() => _settingsModel.InstapaperClientId" />
-                    </div>
+                <div style="max-width: 36rem">
+                    <MudTextField @bind-Value="_settingsModel.InstapaperClientId" For="() => _settingsModel.InstapaperClientId" Label="Client ID"
+                                  Variant="Variant.Outlined" autocomplete="off" spellcheck="false" Disabled="_savingSettings" Class="mb-3" />
 
-                    <div class="mb-3">
-                        <label for="client-secret" class="form-label">Client secret</label>
-                        <InputText id="client-secret" type="password" class="form-control" autocomplete="off"
-                                   placeholder="@(_settingsModel.HasStoredSecret ? "Configured – leave blank to keep" : "")"
-                                   @bind-Value="_settingsModel.InstapaperClientSecret" />
-                        <div class="form-text">Write-only: the stored secret is never shown.</div>
-                        <ValidationMessage For="() => _settingsModel.InstapaperClientSecret" />
-                    </div>
+                    <MudTextField @bind-Value="_settingsModel.InstapaperClientSecret" For="() => _settingsModel.InstapaperClientSecret" Label="Client secret"
+                                  Variant="Variant.Outlined" InputType="InputType.Password" autocomplete="off" Disabled="_savingSettings" Class="mb-3"
+                                  Placeholder="@(_settingsModel.HasStoredSecret ? "Configured – leave blank to keep" : "")"
+                                  HelperText="Write-only: the stored secret is never shown." />
 
-                    <div class="mb-2">
-                        <label for="public-base-url" class="form-label">Public base URL</label>
-                        <input id="public-base-url" class="form-control @_settingsContext.FieldCssClass(() => _settingsModel.PublicBaseUrl)"
-                               inputmode="url" spellcheck="false" placeholder="https://rss.example.com"
-                               value="@_settingsModel.PublicBaseUrl" @oninput="OnPublicBaseUrlInput" />
-                        <ValidationMessage For="() => _settingsModel.PublicBaseUrl" />
-                    </div>
-                    <div class="form-text mb-3">
+                    <MudTextField @bind-Value="_settingsModel.PublicBaseUrl" For="() => _settingsModel.PublicBaseUrl" Label="Public base URL"
+                                  Variant="Variant.Outlined" InputMode="InputMode.url" spellcheck="false" Placeholder="https://rss.example.com"
+                                  Immediate="true" Disabled="_savingSettings" Class="mb-2" />
+                    <div class="mb-3">
                         @if (_settingsModel.RedirectUriPreview is { } redirectUri)
                         {
-                            <span>Redirect URI to register with Instapaper:</span>
-                            <code class="d-block mt-1 user-select-all">@redirectUri</code>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">Redirect URI to register with Instapaper:</MudText>
+                            <MudText Typo="Typo.body2"><code style="user-select: all">@redirectUri</code></MudText>
                         }
                         else
                         {
-                            <span>Also used to build invite links. Leave blank if the app isn't reachable from outside.</span>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">Also used to build invite links. Leave blank if the app isn't reachable from outside.</MudText>
                         }
                     </div>
 
-                    <button type="submit" class="btn btn-primary">@(_savingSettings ? "Saving…" : "Save")</button>
-                </fieldset>
+                    <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Disabled="_savingSettings">@(_savingSettings ? "Saving…" : "Save")</MudButton>
+                </div>
             </EditForm>
         }
-    </div>
-</section>
+    </MudCardContent>
+</MudCard>
 
 @code {
     private string? _loadError;
@@ -245,12 +221,6 @@
         var copied = await module.InvokeAsync<bool>("copyText", _inviteLink);
         // The Clipboard API needs HTTPS (or localhost); over plain HTTP the field is selectable instead.
         _copyLabel = copied ? "Copied" : "Select & copy manually";
-    }
-
-    private void OnPublicBaseUrlInput(ChangeEventArgs e)
-    {
-        _settingsModel!.PublicBaseUrl = e.Value?.ToString();
-        _settingsContext.NotifyFieldChanged(_settingsContext.Field(nameof(AdminSettingsModel.PublicBaseUrl)));
     }
 
     private async Task SaveSettingsAsync()

@@ -1,22 +1,6 @@
-@* Icons: Google Material Symbols (outlined, weight 400), Apache License 2.0, inlined so no font or network is needed. *@
-<button type="button" class="btn btn-link p-1 sync-button" title="@Title" aria-label="@Title"
-        disabled="@(State != FeedSyncState.Idle || Busy)" @onclick="OnClick">
-    @switch (State)
-    {
-        case FeedSyncState.Syncing:
-            @* progress_activity *@
-            <svg class="spin" xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960" aria-hidden="true"><path d="M323-111q-73-31-127-85t-85-127q-31-73-31-157t31-157q31-73 85-127t127-85q73-31 157-31 12 0 21 9t9 21q0 12-9 21t-21 9q-141 0-240.5 99.5T140-480q0 141 99.5 240.5T480-140q141 0 240.5-99.5T820-480q0-12 9-21t21-9q12 0 21 9t9 21q0 84-31 157t-85 127q-54 54-127 85T480-80q-84 0-157-31Z"/></svg>
-            break;
-        case FeedSyncState.Scheduled:
-            @* hourglass_check *@
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960" aria-hidden="true"><path d="M497-140ZM160-80v-60h88v-127q0-71 40-129t106-84q-66-27-106-85t-40-129v-126h-88v-60h640v60h-88v126q0 71-40 129t-106 85q12 5 26.5 12.5T617-452q-10 5-24 14.5T565-416q-19-11-40.5-16.5T480-438q-72 0-122 49.5T308-267v127h189q7 17 15 31.5T531-80H160Zm442-492q50-50 50-122v-126H308v126q0 72 50 122t122 50q72 0 122-50Zm-6 476.6q-56-55.4-56-134T596-364q56-56 134-56t134 55.87q56 55.86 56 135.13 0 78.43-56 133.72Q808-40 730-40T596-95.4ZM480-820Zm223 675 141-142-28-28-113 114-59-60-28 29 87 87Z"/></svg>
-            break;
-        default:
-            @* sync *@
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960" aria-hidden="true"><path d="M167-160v-60h130l-15-12q-64-51-93-111t-29-134q0-106 62.5-190.5T387-784v62q-75 29-121 96.5T220-477q0 63 23.5 109.5T307-287l30 21v-124h60v230H167Zm407-15v-63q76-29 121-96.5T740-483q0-48-23.5-97.5T655-668l-29-26v124h-60v-230h230v60H665l15 14q60 56 90 120t30 123q0 106-62 191T574-175Z"/></svg>
-            break;
-    }
-</button>
+<MudIconButton Icon="@Icon" Color="Color.Info" Size="Size.Medium" Class="@(State == FeedSyncState.Syncing ? "spin" : null)"
+               title="@Title" aria-label="@Title"
+               Disabled="@(State != FeedSyncState.Idle || Busy)" OnClick="OnClick" />
 
 @code {
     [Parameter] public FeedSyncState State { get; set; }
@@ -25,6 +9,12 @@
     [Parameter] public bool Busy { get; set; }
 
     [Parameter] public EventCallback OnClick { get; set; }
+
+    private string Icon => State switch
+    {
+        FeedSyncState.Scheduled => Icons.Material.Filled.HourglassTop,
+        _ => Icons.Material.Filled.Sync,
+    };
 
     private string Title => State switch
     {

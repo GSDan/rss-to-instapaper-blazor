@@ -6,6 +6,7 @@ using RssToInstapaper.Client;
 using RssToInstapaper.Client.Auth;
 using RssToInstapaper.Client.Http;
 using RssToInstapaper.Client.Provisioning;
+using MudBlazor.Services;
 
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
 builder.RootComponents.Add<App>("#app");
@@ -27,6 +28,7 @@ builder.Services.AddScoped(sp => new HttpClient(
     BaseAddress = baseAddress,
 });
 
+builder.Services.AddMudServices();
 builder.Services.AddScoped<ProvisioningState>();
 builder.Services.AddScoped<RssToInstapaper.Client.Feeds.ToastService>();
 

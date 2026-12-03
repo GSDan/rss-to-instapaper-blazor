@@ -2,75 +2,57 @@
 @using RssToInstapaper.Client.Http
 @inject HttpClient Http
 
-<div class="modal-backdrop fade show"></div>
-<div class="modal d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="edit-feed-title" @onkeydown="OnKeyDown">
-    <div class="modal-dialog modal-dialog-scrollable">
-        <div class="modal-content">
-            <EditForm EditContext="_context" OnValidSubmit="SubmitAsync">
-                <DataAnnotationsValidator />
-                <div class="modal-header">
-                    <h2 id="edit-feed-title" class="modal-title h5">Edit feed</h2>
-                    <button type="button" class="btn-close" aria-label="Close" @onclick="Close" disabled="@_submitting"></button>
-                </div>
-                <div class="modal-body">
-                    @foreach (var error in _generalErrors)
-                    {
-                        <div class="alert alert-danger" role="alert">@error</div>
-                    }
+@* The form lives inside the dialog content (dialogs render in MudDialogProvider, outside this component's tree);
+   the footer's submit button points at it through the HTML form attribute. *@
+<MudDialog Visible="Visible" VisibleChanged="OnVisibleChanged" Options="Options">
+    <TitleContent>
+        <MudText Typo="Typo.h6" HtmlTag="h2">Edit feed</MudText>
+    </TitleContent>
+    <DialogContent>
+        <EditForm id="edit-feed-form" EditContext="_context" OnValidSubmit="SubmitAsync">
+            <DataAnnotationsValidator />
 
-                    <div class="mb-3">
-                        <label for="edit-title" class="form-label">Title</label>
-                        <InputText id="edit-title" class="form-control" autocomplete="off" @bind-Value="_model.Title" />
-                        <ValidationMessage For="() => _model.Title" />
-                    </div>
+            @foreach (var error in _generalErrors)
+            {
+                <MudAlert Severity="Severity.Error" Class="mb-3" role="alert">@error</MudAlert>
+            }
 
-                    <div class="mb-3">
-                        <label for="edit-interval" class="form-label">Check for new articles</label>
-                        <InputSelect id="edit-interval" class="form-select" @bind-Value="_model.PollIntervalMinutes">
-                            @foreach (var (minutes, label) in _model.IntervalOptions())
-                            {
-                                <option value="@minutes">@label</option>
-                            }
-                        </InputSelect>
-                        <ValidationMessage For="() => _model.PollIntervalMinutes" />
-                    </div>
+            <MudTextField @bind-Value="_model.Title" For="() => _model.Title" Label="Title" Variant="Variant.Outlined"
+                          autocomplete="off" Class="mb-3" />
 
-                    <fieldset class="mb-2">
-                        <legend class="form-label fs-6">What to send to Instapaper</legend>
-                        <div class="form-check">
-                            <input class="form-check-input" type="radio" name="edit-content-mode" id="edit-mode-url"
-                                   checked="@(!_model.PreferFeedContent)" @onchange="() => _model.PreferFeedContent = false" />
-                            <label class="form-check-label" for="edit-mode-url">Send the URL only (Instapaper fetches the page)</label>
-                        </div>
-                        <div class="form-check">
-                            <input class="form-check-input" type="radio" name="edit-content-mode" id="edit-mode-content"
-                                   checked="@_model.PreferFeedContent" @onchange="() => _model.PreferFeedContent = true" />
-                            <label class="form-check-label" for="edit-mode-content">Push the article content from the feed</label>
-                        </div>
-                        @if (_model.PreferFeedContent)
-                        {
-                            <div class="form-check mt-2">
-                                <InputCheckbox id="edit-fallback" class="form-check-input" @bind-Value="_model.FallbackToUrlIfContentMissing" />
-                                <label class="form-check-label" for="edit-fallback">Fall back to URL scrape if full content is missing</label>
-                            </div>
-                        }
-                        @if (_model.PreferFeedContent != Feed.PreferFeedContent)
-                        {
-                            <div class="form-text" role="status">This will only apply to articles synced from now on.</div>
-                        }
-                    </fieldset>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-outline-secondary" @onclick="Close" disabled="@_submitting">Cancel</button>
-                    <button type="submit" class="btn btn-primary" disabled="@_submitting">@(_submitting ? "Saving…" : "Save changes")</button>
-                </div>
-            </EditForm>
-        </div>
-    </div>
-</div>
+            <MudSelect T="int" @bind-Value="_model.PollIntervalMinutes" For="() => _model.PollIntervalMinutes"
+                       Label="Check for new articles" Variant="Variant.Outlined" Class="mb-3">
+                @foreach (var (minutes, label) in _model.IntervalOptions())
+                {
+                    <MudSelectItem T="int" Value="minutes">@label</MudSelectItem>
+                }
+            </MudSelect>
+
+            <MudText Typo="Typo.subtitle2">What to send to Instapaper</MudText>
+            <MudRadioGroup T="bool" @bind-Value="_model.PreferFeedContent">
+                <MudRadio T="bool" Value="false" Color="Color.Primary">Send the URL only (Instapaper fetches the page)</MudRadio>
+                <MudRadio T="bool" Value="true" Color="Color.Primary">Push the article content from the feed</MudRadio>
+            </MudRadioGroup>
+            @if (_model.PreferFeedContent)
+            {
+                <MudCheckBox T="bool" @bind-Value="_model.FallbackToUrlIfContentMissing" Color="Color.Primary" Dense="true">Fall back to URL scrape if full content is missing</MudCheckBox>
+            }
+            @if (_model.PreferFeedContent != Feed.PreferFeedContent)
+            {
+                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block" role="status">This will only apply to articles synced from now on.</MudText>
+            }
+        </EditForm>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Outlined" OnClick="Close" Disabled="_submitting">Cancel</MudButton>
+        <MudButton ButtonType="ButtonType.Submit" form="edit-feed-form" Variant="Variant.Filled" Color="Color.Primary"
+                   Disabled="_submitting">@(_submitting ? "Saving…" : "Save changes")</MudButton>
+    </DialogActions>
+</MudDialog>
 
 @code {
     [Parameter, EditorRequired] public FeedSummaryDto Feed { get; set; } = default!;
+    [Parameter] public bool Visible { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
     [Parameter] public EventCallback<FeedSummaryDto> OnSaved { get; set; }
 
@@ -80,8 +62,22 @@
     private readonly List<string> _generalErrors = [];
     private bool _submitting;
 
-    protected override void OnInitialized()
+    private bool _wasVisible;
+
+    // The dialog stays mounted and is shown/hidden through Visible; each time it opens it starts from the feed's current values.
+    protected override void OnParametersSet()
     {
+        if (Visible && !_wasVisible)
+        {
+            Reset();
+        }
+        _wasVisible = Visible;
+    }
+
+    private void Reset()
+    {
+        _generalErrors.Clear();
+        _submitting = false;
         _model = EditFeedModel.From(Feed);
         _context = new EditContext(_model);
         _serverValidation = new ServerValidation(_context, EditFeedModel.ServerFields);
@@ -89,7 +85,15 @@
 
     private Task Close() => _submitting ? Task.CompletedTask : OnClose.InvokeAsync();
 
-    private Task OnKeyDown(KeyboardEventArgs e) => e.Key == "Escape" ? Close() : Task.CompletedTask;
+    private DialogOptions Options => new()
+    {
+        CloseOnEscapeKey = !_submitting,
+        BackdropClick = false,
+        MaxWidth = MaxWidth.Small,
+        FullWidth = true,
+    };
+
+    private Task OnVisibleChanged(bool visible) => visible ? Task.CompletedTask : Close();
 
     private async Task SubmitAsync()
     {

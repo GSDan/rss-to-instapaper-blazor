@@ -5,7 +5,7 @@
 
 ## Core Tech Stack
 - **Target Framework:** .NET 10 LTS (`net10.0`)
-- **Frontend:** Blazor WebAssembly (hosted via ASP.NET Core Host / BFF pattern)
+- **Frontend:** Blazor WebAssembly (hosted via ASP.NET Core Host / BFF pattern) with the MudBlazor component library (no Bootstrap; system fonts, no CDN assets)
 - **Backend / Host:** ASP.NET Core Minimal APIs & Background Workers
 - **Database / ORM:** SQLite with Entity Framework Core (WAL mode enabled)
 - **Encryption:** `Microsoft.AspNetCore.DataProtection` persisted to volume (`/app/data/keys`)
