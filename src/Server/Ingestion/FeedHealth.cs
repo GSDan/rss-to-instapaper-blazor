@@ -15,9 +15,13 @@ public static class FeedHealth
         : FeedHealthStatus.Healthy;
 
     /// <summary>Recomputes every feed's status (and the error text for blocked accounts) and saves what changed.</summary>
-    public static async Task RefreshAllAsync(AppDbContext db, CancellationToken ct)
+    public static Task RefreshAllAsync(AppDbContext db, CancellationToken ct) => RefreshAsync(db, feedId: null, ct);
+
+    /// <summary>Recomputes one feed's status, or every feed's when <paramref name="feedId"/> is null.</summary>
+    public static async Task RefreshAsync(AppDbContext db, Guid? feedId, CancellationToken ct)
     {
         var rows = await db.FeedSubscriptions
+            .Where(f => feedId == null || f.Id == feedId)
             .Select(f => new
             {
                 Feed = f,

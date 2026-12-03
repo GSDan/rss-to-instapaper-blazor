@@ -38,7 +38,15 @@ public sealed class TestWebApplicationFactory : WebApplicationFactory<Program>
     public IFaviconService Favicons { get; } = Substitute.For<IFaviconService>();
 
     /// <summary>Stands in for fetching feeds, so no test touches the network.</summary>
-    public IFeedFetcher FeedFetcher { get; } = Substitute.For<IFeedFetcher>();
+    public IFeedFetcher FeedFetcher { get; } = CreateFeedFetcher();
+
+    /// <summary>Adding a feed reads it at once, so by default every feed is an empty one; tests override this.</summary>
+    private static IFeedFetcher CreateFeedFetcher()
+    {
+        var fetcher = Substitute.For<IFeedFetcher>();
+        fetcher.FetchAsync(default!, default).ReturnsForAnyArgs(new ParsedFeed("Feed", []));
+        return fetcher;
+    }
 
     /// <summary>Stands in for Instapaper's <c>/api/2/me</c>; by default every token is valid.</summary>
     public IInstapaperAccountClient AccountClient { get; } = CreateAccountClient();

@@ -63,6 +63,11 @@ else
         </select>
     </div>
 
+    @if (_articleSyncMessage is { } syncMessage)
+    {
+        <div class="alert alert-warning" role="alert">@syncMessage</div>
+    }
+
     @if (_articles.Items.Count == 0)
     {
         <p class="text-muted">No articles@(_filter == "All" ? " yet." : " with this status.")</p>
@@ -102,13 +107,22 @@ else
                                 }
                             </td>
                             <td class="text-end">
-                                @if (article.Status == "SkippedBacklog")
+                                @* Icons: Google Material Symbols (outlined, weight 400), Apache License 2.0 *@
+                                @if (article.Status != "Pushed")
                                 {
-                                    @* schedule_send: Google Material Symbols (outlined, weight 400), Apache License 2.0 *@
-                                    <button type="button" class="btn btn-link p-1 queue-button" title="Send during the next sync" aria-label="Send during the next sync"
-                                            disabled="@_queueing.Contains(article.Id)" @onclick="() => QueueAsync(article.Id)">
-                                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960" aria-hidden="true"><path d="M120-160v-640l572 240h-12q-35 0-66 8t-60 22L200-680v140l240 60-240 60v140l216-92q-8 23-12 45.5t-4 46.5v2L120-160Zm560 80q-83 0-141.5-58.5T480-280q0-83 58.5-141.5T680-480q83 0 141.5 58.5T880-280q0 83-58.5 141.5T680-80Zm66-106 28-28-74-74v-112h-40v128l86 86ZM200-372v-308 400-92Z"/></svg>
-                                    </button>
+                                <button type="button" class="btn btn-link p-1 article-sync-button" title="Sync this article now" aria-label="Sync this article now"
+                                        disabled="@_syncingArticles.Contains(article.Id)" @onclick="() => SyncArticleAsync(article.Id)">
+                                    @if (_syncingArticles.Contains(article.Id))
+                                    {
+                                        @* progress_activity *@
+                                        <svg class="spin" xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960" aria-hidden="true"><path d="M323-111q-73-31-127-85t-85-127q-31-73-31-157t31-157q31-73 85-127t127-85q73-31 157-31 12 0 21 9t9 21q0 12-9 21t-21 9q-141 0-240.5 99.5T140-480q0 141 99.5 240.5T480-140q141 0 240.5-99.5T820-480q0-12 9-21t21-9q12 0 21 9t9 21q0 84-31 157t-85 127q-54 54-127 85T480-80q-84 0-157-31Z"/></svg>
+                                    }
+                                    else
+                                    {
+                                        @* sync *@
+                                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960" aria-hidden="true"><path d="M167-160v-60h130l-15-12q-64-51-93-111t-29-134q0-106 62.5-190.5T387-784v62q-75 29-121 96.5T220-477q0 63 23.5 109.5T307-287l30 21v-124h60v230H167Zm407-15v-63q76-29 121-96.5T740-483q0-48-23.5-97.5T655-668l-29-26v124h-60v-230h230v60H665l15 14q60 56 90 120t30 123q0 106-62 191T574-175Z"/></svg>
+                                    }
+                                </button>
                                 }
                             </td>
                         </tr>
@@ -162,7 +176,8 @@ else
     private bool _syncRequested;
     private bool _polling;
     private readonly CancellationTokenSource _disposed = new();
-    private readonly HashSet<Guid> _queueing = [];
+    private readonly HashSet<Guid> _syncingArticles = [];
+    private string? _articleSyncMessage;
     private bool _confirmDelete;
     private bool _deleting;
     private bool _deleteFailed;
@@ -245,31 +260,56 @@ else
         Toasts.Show("Changes saved");
     }
 
-    private async Task QueueAsync(Guid articleId)
+    private sealed record ErrorBody(string? Error);
+
+    /// <summary>Pushes one article to Instapaper now and reports the outcome: a toast on success, an inline message otherwise.</summary>
+    private async Task SyncArticleAsync(Guid articleId)
     {
-        if (!_queueing.Add(articleId))
+        if (!_syncingArticles.Add(articleId))
         {
             return;
         }
 
+        _articleSyncMessage = null;
         try
         {
-            using var response = await Http.PostAsync($"api/feeds/{Id}/articles/{articleId}/queue", content: null);
+            using var response = await Http.PostAsync($"api/feeds/{Id}/articles/{articleId}/sync", content: null);
             if (response.IsSuccessStatusCode)
             {
-                Toasts.Show("Article will be sent during next sync");
+                var result = await response.Content.ReadFromJsonAsync<ArticleSyncResponse>();
+                switch (result?.Status)
+                {
+                    case "Pushed":
+                        Toasts.Show("Article sent to Instapaper");
+                        break;
+                    case "Pending":
+                        _articleSyncMessage = "Instapaper couldn't take the article right now. It will be retried automatically.";
+                        break;
+                    default:
+                        _articleSyncMessage = $"Instapaper rejected the article{(string.IsNullOrWhiteSpace(result?.LastErrorMessage) ? "." : $": {result.LastErrorMessage}")}";
+                        break;
+                }
             }
-            _feed = await Http.GetFromJsonAsync<FeedSummaryDto>($"api/feeds/{Id}") ?? _feed; // now scheduled
-            await LoadArticlesAsync(); // also covers an article that was no longer skipped
-            StartRefreshing();
+            else if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
+            {
+                _articleSyncMessage = (await response.Content.ReadFromJsonAsync<ErrorBody>())?.Error ?? "Instapaper isn't connected.";
+            }
+            else
+            {
+                _articleSyncMessage = "Could not sync the article. Try again.";
+            }
+
+            // The article's status, the feed's counts and its health may all have changed.
+            _feed = await Http.GetFromJsonAsync<FeedSummaryDto>($"api/feeds/{Id}") ?? _feed;
+            await LoadArticlesAsync();
         }
         catch (HttpRequestException)
         {
-            // the button simply becomes available again
+            _articleSyncMessage = "Could not sync the article. Try again.";
         }
         finally
         {
-            _queueing.Remove(articleId);
+            _syncingArticles.Remove(articleId);
         }
     }
 

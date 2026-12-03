@@ -78,6 +78,37 @@ public sealed class ArticlePusher(
         }
     }
 
+    /// <summary>
+    /// Manual sync of one article: pushes it immediately whatever its status or schedule, then saves.
+    /// A failed or skipped article starts over with a fresh retry budget; otherwise the normal error policy applies.
+    /// Returns false, having attempted nothing, when the stored token can't be read (the user is then blocked).
+    /// </summary>
+    public async Task<bool> PushNowAsync(FeedArticle article, ApplicationUser user, CancellationToken ct)
+    {
+        string token;
+        try
+        {
+            token = encryption.Unprotect(user.EncryptedInstapaperAccessToken!);
+        }
+        catch (CryptographicException)
+        {
+            await BlockAsync(user, UnreadableTokenReason, ct);
+            return false;
+        }
+
+        if (article.Status is SyncStatus.Failed or SyncStatus.SkippedBacklog)
+        {
+            article.Status = SyncStatus.Pending;
+            article.RetryCount = 0;
+            article.NextRetryUtc = null;
+            article.LastErrorMessage = null;
+        }
+
+        await PushAsync(article, user, token, ct);
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
     /// <summary>Pushes one article now, regardless of its schedule, and records the result on the entities (not saved).</summary>
     public async Task<PushOutcome> PushAsync(FeedArticle article, ApplicationUser user, string token, CancellationToken ct)
     {

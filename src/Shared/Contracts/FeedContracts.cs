@@ -91,6 +91,11 @@ public sealed record FeedArticleDto
     public string? LastErrorMessage { get; init; }
 }
 
+/// <summary>Outcome of a manual article sync (<c>POST /api/feeds/{id}/articles/{articleId}/sync</c>).</summary>
+/// <param name="Status"><c>Pushed</c>, <c>Pending</c> (transient failure, retry scheduled) or <c>Failed</c>.</param>
+/// <param name="SyncedAtUtc">When it was pushed; null unless <paramref name="Status"/> is <c>Pushed</c>.</param>
+public sealed record ArticleSyncResponse(string Status, DateTime? SyncedAtUtc, string? LastErrorMessage);
+
 public sealed record FeedArticlePage(IReadOnlyList<FeedArticleDto> Items, int TotalCount, int Page, int PageSize);
 
 /// <summary><c>PUT /api/feeds/{id}</c> request. The feed URL and backfill cannot be changed.</summary>

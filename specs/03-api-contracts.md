@@ -230,10 +230,16 @@ Inspects an RSS URL in real time prior to creation.
   "itemsMissingContentCount": 18,
   "warning": "This feed does not provide full HTML content in <content:encoded> nodes. Articles will be ingested as summaries unless URL fallback is enabled."
 }
+// 400 Bad Request (ValidationProblemDetails) for an invalid URL or backfill, or if the caller already has this feed (key `feedUrl`); nothing is fetched
 // 422 Unprocessable Entity if the URL can't be fetched or parsed: { "error": "…" }
 ```
+Duplicates are detected on the normalised URL (scheme and host case, default port and fragment are ignored; path and query, which may hold a private token, are compared exactly). Only the caller's own, non-deleted feeds count. Another user's feed with the same URL, or a feed the caller deleted, is not a duplicate.
 
 ### `POST /api/feeds` [Authorize]
+Adds the feed and reads it straight away, before responding, so its articles can be listed at once (`GET /api/feeds/{id}/articles`). Items inside the backfill window are stored `Pending` and older ones `SkippedBacklog`, exactly as in a scheduled poll. Nothing is sent to Instapaper during the request.
+- **Read worked:** the feed is then due, so the response has `syncState: "Scheduled"` and the next worker tick pushes the pending articles.
+- **Read failed:** the feed is still created (`201`). The error is recorded in `lastErrorMessage`, `consecutiveFailureCount` counts it, and the feed waits a full poll interval (`syncState: "Idle"`).
+- Re-adding a deleted feed (below) is read the same way, so articles published since it was deleted appear immediately.
 ```json
 // Request
 {
@@ -246,6 +252,7 @@ Inspects an RSS URL in real time prior to creation.
   "backfillUnit": "Months"
 }
 // Response: 201 Created (Location: /api/feeds/{id}, body: FeedSummaryDto as in GET /api/feeds)
+//         | 400 Bad Request (validation, or a duplicate of one of the caller's feeds on key `feedUrl`; same rule as inspect)
 ```
 
 ### `GET /api/feeds` [Authorize]
@@ -301,7 +308,7 @@ Feed URL and backfill are immutable after creation. Changing `preferFeedContent`
 ### `DELETE /api/feeds/{id}` [Authorize]
 Soft-deletes the feed: `DeletedUtc` is set, so it is no longer polled, listed or readable (`404`). Its tracked articles are kept, and bookmarks already in Instapaper are untouched. Response: `204 No Content` | `404`.
 
-`POST /api/feeds` with the URL of a feed the caller deleted revives that record instead of creating one (same `id`, `201 Created`): title, interval and content options come from the request, health and errors are reset, it becomes due for a sync, and its article history is kept so nothing is pushed twice. The original backfill cutoff is kept.
+`POST /api/feeds` with the URL of a feed the caller deleted revives that record instead of creating one (same `id`, `201 Created`): title, interval and content options come from the request, health and errors are reset, it is read immediately and then becomes due for a sync, and its article history is kept so nothing is pushed twice. The original backfill cutoff is kept.
 
 ### `GET /api/feeds/{id}/articles` [Authorize]
 ```json
@@ -327,11 +334,12 @@ Soft-deletes the feed: `DeletedUtc` is set, so it is no longer polled, listed or
 }
 ```
 
-### `POST /api/feeds/{id}/articles/{articleId}/queue` [Authorize]
-Queues a `SkippedBacklog` article: it becomes `Pending` (retry state cleared) and its feed is made due, as in a manual sync, so the next tick handles it. Response: `200 OK` with the article (as in the list) | `404` | `409` if the article is not skipped.
-
 ### `POST /api/feeds/{feedId}/articles/{articleId}/sync` [Authorize]
-Triggers an immediate manual sync for a specific article (any status). Always `200 OK` when the push was attempted; the body reports the outcome.
+Pushes one article to Instapaper immediately, without waiting for the feed's next tick. It works for an article in any status (`SkippedBacklog`, `Pending`, `Failed` or `Pushed`) and ignores its retry schedule. Always `200 OK` when the push was attempted; the body reports the outcome.
+- A `Failed` or `SkippedBacklog` article starts over with a fresh retry budget (`RetryCount` 0), so a transient failure leaves it `Pending` with retry 1 scheduled. A `Pending` article keeps its retry count, so the normal rules apply (a transient failure on the 4th attempt makes it `Failed`).
+- The error policy in `01-architecture-srs.md` §4 applies as for scheduled pushes. A `401`/`402`/`403` from Instapaper leaves the article `Pending` and pauses the user's pushes, and the response still reports `Pending`.
+- The feed's health is refreshed afterwards, so a rejected article turns the feed to `Warning` straight away.
+- `404` for an unknown article or one in another user's feed, with nothing changed and Instapaper not contacted.
 ```json
 // Response: 200 OK
 {
@@ -339,5 +347,7 @@ Triggers an immediate manual sync for a specific article (any status). Always `2
   "syncedAtUtc": "2026-11-11T16:15:00Z",   // null unless Pushed
   "lastErrorMessage": null
 }
-// 409 Conflict if the user has no Instapaper credentials or pushes are blocked: { "error": "…" }
+// 404 Not Found (not the caller's article)
+// 409 Conflict if the user has no Instapaper credentials, pushes are blocked, or the stored token can't be decrypted
+//   (in which case the user is blocked): { "error": "…" }. Instapaper is not contacted.
 ```

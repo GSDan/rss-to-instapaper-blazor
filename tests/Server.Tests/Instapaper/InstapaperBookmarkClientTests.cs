@@ -108,6 +108,20 @@ public sealed class InstapaperBookmarkClientTests
         ex.StatusCode.Should().BeNull();
     }
 
+    [Fact]
+    public async Task Add_Timeout_IsTransientWithoutAStatus()
+    {
+        var client = new InstapaperBookmarkClient(
+            new HttpClient(new FakeHandler(_ => throw new TaskCanceledException("timed out"))),
+            Options.Create(new InstapaperOptions()));
+
+        var ex = (await client.Invoking(c => c.AddAsync("t", new BookmarkRequest(), default))
+            .Should().ThrowAsync<InstapaperApiException>()).Which;
+
+        ex.Category.Should().Be(InstapaperErrorCategory.Transient);
+        ex.StatusCode.Should().BeNull();
+    }
+
     private sealed class FakeHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> handler) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>

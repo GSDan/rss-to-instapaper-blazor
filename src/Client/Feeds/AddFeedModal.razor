@@ -7,7 +7,7 @@
 <div class="modal d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="add-feed-title" @onkeydown="OnKeyDown">
     <div class="modal-dialog modal-dialog-scrollable">
         <div class="modal-content">
-            <EditForm EditContext="_context" OnValidSubmit="SubmitAsync">
+            <EditForm EditContext="_context" OnSubmit="OnSubmitAsync">
                 <DataAnnotationsValidator />
                 <div class="modal-header">
                     <h2 id="add-feed-title" class="modal-title h5">Add feed</h2>
@@ -32,8 +32,14 @@
                         {
                             <div class="text-danger small mt-1" role="alert">@_inspectError</div>
                         }
+                        @if (!_revealed && !_inspecting && _inspectError is null)
+                        {
+                            <div class="form-text">Enter the feed address and we'll check it and fill in the rest.</div>
+                        }
                     </div>
 
+                    @if (_revealed)
+                    {
                     <div class="mb-3">
                         <label for="feed-title" class="form-label">Title</label>
                         <InputText id="feed-title" class="form-control" @bind-Value="_model.Title" />
@@ -103,10 +109,18 @@
                             }
                         </div>
                     }
+                    }
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-secondary" @onclick="Close" disabled="@_submitting">Cancel</button>
-                    <button type="submit" class="btn btn-primary" disabled="@(_submitting || _inspecting)">@(_submitting ? "Adding…" : "Add feed")</button>
+                    @if (_revealed)
+                    {
+                        <button type="submit" class="btn btn-primary" disabled="@(_submitting || _inspecting)">@(_submitting ? "Adding…" : "Add feed")</button>
+                    }
+                    else
+                    {
+                        <button type="submit" class="btn btn-primary" disabled="@(_inspecting || !_model.HasInspectableUrl)">@(_inspecting ? "Checking…" : "Check feed")</button>
+                    }
                 </div>
             </EditForm>
         </div>
@@ -127,6 +141,9 @@
     private bool _inspecting;
     private bool _submitting;
 
+    /// <summary>The rest of the form appears once the feed has been checked (or couldn't be checked but may still be added).</summary>
+    private bool _revealed;
+
     protected override void OnInitialized()
     {
         _context = new EditContext(_model);
@@ -145,6 +162,19 @@
     }
 
     private Task InspectAsync() => InspectAsync(force: false);
+
+    /// <summary>Enter or the primary button: check the feed first, and only then add it.</summary>
+    private async Task OnSubmitAsync()
+    {
+        if (!_revealed)
+        {
+            await InspectAsync(force: true);
+        }
+        else if (_context.Validate())
+        {
+            await SubmitAsync();
+        }
+    }
 
     /// <summary>Asks the server to read the feed. Skipped when the URL hasn't changed since the last inspection.</summary>
     private async Task InspectAsync(bool force)
@@ -177,18 +207,33 @@
                 {
                     _model.Title = _inspection.Title;
                 }
+                _revealed = true;
+            }
+            else if (response.StatusCode == HttpStatusCode.UnprocessableEntity)
+            {
+                _inspection = null;
+                _revealed = false;
+                _inspectError = (await response.Content.ReadFromJsonAsync<InspectError>())?.Error ?? "That feed couldn't be read.";
+            }
+            else if (response.StatusCode == HttpStatusCode.BadRequest)
+            {
+                // e.g. a feed that was already added: shown on the URL field, and the form stays closed.
+                _inspection = null;
+                _revealed = false;
+                _generalErrors.Clear();
+                _generalErrors.AddRange(_serverValidation.Apply(await ApiProblem.ReadAsync(response)));
             }
             else
             {
                 _inspection = null;
-                _inspectError = response.StatusCode == HttpStatusCode.UnprocessableEntity
-                    ? (await response.Content.ReadFromJsonAsync<InspectError>())?.Error ?? "That feed couldn't be read."
-                    : "Could not check the feed. You can still add it.";
+                _revealed = true; // couldn't check, but the user may still add it and type a title
+                _inspectError = "Could not check the feed. You can still add it.";
             }
         }
         catch (HttpRequestException)
         {
             _inspection = null;
+            _revealed = false;
             _inspectError = "Could not reach the server. Try again.";
         }
         finally
