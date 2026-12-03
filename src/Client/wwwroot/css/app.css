@@ -178,16 +178,16 @@ code {
     fill: currentColor;
 }
 
-.queue-button {
-    color: #4fc3f7; /* light blue, as the sync button */
+.article-sync-button {
+    color: #4fc3f7; /* light blue, as the feed sync button */
     line-height: 0;
 }
 
-.queue-button:hover:not(:disabled) {
+.article-sync-button:hover:not(:disabled) {
     color: #29b6f6;
 }
 
-.queue-button svg {
+.article-sync-button svg {
     width: 1.5rem;
     height: 1.5rem;
     fill: currentColor;

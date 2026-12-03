@@ -12,26 +12,33 @@
 ## 2. Core Unit Test Specifications
 
 ### Module A: RSS Parsing & Backfill Period Filtering
-- **Class:** `RssFeedParserServiceTests`
+- **Classes:** `FeedFetcherTests`, `FeedPollerTests`, `BackfillTests`
 - **Scenarios:**
-  1. `ParseFeedAsync_WithBackfillFilter_FiltersItemsOlderThanCutoff`: Verifies that items published prior to the computed cutoff date are tagged as `SkippedBacklog`.
-  2. `CalculateCutoffDate_ValidInputs_CalculatesAccurateTimestamp`: Tests parameter matrix (`Days`, `Weeks`, `Months`) against expected date boundaries.
+  1. `FeedPollerTests.FirstPoll_SkipsItemsOlderThanTheBackfillCutoff_AndQueuesTheRest`: items published before the cutoff are stored as `SkippedBacklog`, the rest as `Pending`. `LaterPolls_QueueNewItemsEvenWhenOld_AndIgnoreKnownOnes` covers polls after the first.
+  2. `BackfillTests.Cutoff_SubtractsTheWindowInTheChosenUnit`: theory over `Days`, `Weeks` and `Months`; `Cutoff_Months_ClampsToTheEndOfShorterMonths` covers month-end boundaries. `FeedEndpointsTests.Create_StoresTheFeedForTheCallerAndComputesTheBackfillCutoff` checks the cutoff is stored on create.
+  3. `FeedFetcherTests` (`Parse_Rss_*`, `Parse_Atom_*`, `Parse_NonFeed_Throws`, `Parse_DoctypeIsProhibited`): RSS 2.0 and Atom parsing, including `<content:encoded>`, the alternate link and summary.
+  4. `FeedPollerTests`: deduplication (`DeduplicationHash_PrefersIdThenLinkThenTitleAndDate_AndIsPerFeed`, `DuplicateItemsInOneFeed_AreStoredOnce`), scheduling (`Poll_SchedulesTheNextPollAndResetsFailures`, `FetchFailure_CountsAFailure_…`) and `ToPlainText_TruncatesTo500`.
 
 ### Module B: Content Extraction & Fallback Rules Engine
-- **Class:** `ArticlePayloadResolverTests`
+The rules live in `ArticlePusher` and are tested through it. There is no separate resolver class.
+- **Class:** `ArticlePusherTests`
 - **Scenarios:**
-  1. `ResolvePayload_DirectContentPreferred_ReturnsDirectBodyWhenPresent`: Confirms `<content:encoded>` HTML is prioritized when present.
-  2. `ResolvePayload_DirectContentPreferredButMissing_FallsBackToUrlWhenEnabled`: Confirms fallback to URL scrape mode when body is absent and fallback is allowed.
-  3. `ResolvePayload_DirectContentMissingAndFallbackDisabled_ThrowsValidationException`: Verifies exception/failure behavior when fallback is disabled.
+  1. `UrlOnly_SendsTheUrlTitleAndDescription_WithTheDecryptedToken`: URL-only delivery.
+  2. `PreferFeedContent_SendsContent_AndClearsItOnceStored`: `<content:encoded>` HTML is prioritised when present, and the stored body is cleared once pushed.
+  3. `PreferFeedContent_WithoutContent_FallsBackToTheUrl_OrFailsWhenFallbackIsOff`: with fallback enabled the article is sent as `UrlScrapeFallback`. With it disabled the article fails (`Failed`, error recorded) instead of throwing.
+  4. `ItemWithoutLink_IsSentAsContentWithPrivateSource` and `ItemWithoutLinkOrContent_FailsWithoutCallingInstapaper`.
 
 ### Module C: Exponential Backoff & Retry Logic
-- **Class:** `IngestionRetryPolicyTests`
+- **Classes:** `IngestionRetryPolicyTests`, `ArticlePusherTests`
 - **Scenarios:**
-  1. `CalculateNextRetryUtc_ComputesExponentialInterval`: Verifies retry delays after failure 1 = 15m, failure 2 = 60m, failure 3 = 240m, each within ±10% jitter (jitter source injected for determinism).
-  2. `HandleFailure_ExceedingMaxRetries_TransitionsArticleToPermanentFailedState`: Confirms that a transient failure on the 4th attempt (initial push + 3 retries, `RetryCount == 3`) transitions status to `Failed`, nullifies `NextRetryUtc`, and records the error message.
-  3. `HandleFailure_ArticleRejected_FailsImmediatelyWithoutRetry`: `400` → `Failed` with `RetryCount` unchanged.
-  4. `HandleFailure_AccountBlocked_KeepsArticlePendingAndBlocksUser`: `401`/`402`/`403` → article stays `Pending`, retry count not consumed, user `InstapaperBlockedReason` set.
-  5. `HandleFailure_UrlOnly400WithContentAvailable_RetriesOnceWithContent`: URL-only `400` with `ContentHtml` present → one immediate re-push as `DirectContent`.
+  1. `IngestionRetryPolicyTests.DelayFor_FollowsTheScheduleWithTenPercentJitter`: delays after failure 1 = 15m, 2 = 60m, 3 = 240m, each within ±10% jitter (jitter source injected for determinism).
+  2. `IngestionRetryPolicyTests.HandleTransientFailure_SchedulesRetriesThenFails`: failures 1..3 schedule retries; a transient failure on the 4th attempt (initial push + 3 retries, `RetryCount == 3`) transitions to `Failed`, nullifies `NextRetryUtc` and records the error. `ArticlePusherTests.Transient503_SchedulesARetry_AndKeepsGoing` covers it end to end.
+  3. `ArticlePusherTests.Rejected400_WithoutContent_FailsImmediately`: `400` → `Failed` with `RetryCount` unchanged.
+  4. `ArticlePusherTests.AccountBlocked_PausesTheUser_AndLeavesTheArticlePending`: `401`/`402`/`403` → article stays `Pending`, retry count not consumed, user `InstapaperBlockedReason` set. `UnreadableToken_PausesTheUser_WithoutCallingInstapaper` covers an undecryptable token.
+  5. `ArticlePusherTests.Rejected400_UrlOnlyWithContent_RetriesOnceWithContent`: URL-only `400` with `ContentHtml` present → one immediate re-push as `DirectContent`. `Rejected400_ThenRejectedAgainWithContent_Fails` covers the second rejection.
+  6. `ArticlePusherTests.Transient429_StopsTheUsersQueue_AndHonoursRetryAfter`, `OnlyDueArticles_ArePushed`, `UserWithoutAToken_IsSkipped`, `AtMostMaxPushesPerUserPerTick`.
+  7. Manual article sync, `ArticlePusherTests.PushNow_*`: any status (`SkippedBacklog`, `Failed`, `Pending`, `Pushed`) is pushed at once regardless of schedule; failed and skipped articles start over with a fresh retry budget while a `Pending` one keeps its count (a transient failure on the 4th attempt fails it); `401` leaves it `Pending` and pauses the user; an unreadable token attempts nothing and pauses the user.
+  8. `FeedPollingBackgroundServiceTests`: a tick polls due feeds then pushes (`Tick_PollsDueFeeds_ThenPushesTheNewArticles_AndSkipsFeedsNotDue`), stays `Syncing` for the whole tick, isolates a failing feed, and doesn't push for a blocked user. `FeedHealth_Derive` and `Health_RetryingArticle_IsWarning_AndRecoversWhenPushed` cover health derivation.
 
 ### Module D: Secret Encryption & Protection
 - **Class:** `TokenEncryptionServiceTests`
@@ -39,21 +46,22 @@
   1. `ProtectAndUnprotect_WithPersistedDataProtection_PreservesExactSecrets`: Validates round-trip encryption/decryption of access tokens and the client secret using `IDataProtector`.
 
 ### Module E: Instapaper API Client
-- **Class:** `InstapaperClientTests` (fake `HttpMessageHandler`)
+- **Class:** `InstapaperBookmarkClientTests` (fake `HttpMessageHandler`)
 - **Scenarios:**
-  1. `SaveBookmark_SendsBearerTokenAndJsonPayload`: Asserts `Authorization: Bearer`, `Content-Type: application/json`, and field mapping (`url`, `title`, `description`, `content` only for direct content).
-  2. `SaveBookmark_NoLinkWithContent_SendsPrivateSourceInsteadOfUrl`.
-  3. `SaveBookmark_Success_ReturnsBookmarkId`.
-  4. `SaveBookmark_ErrorStatus_MapsToCategory`: Theory over `400/404 → ArticleRejected`, `401/402/403 → AccountBlocked`, `429/500/503 → Transient`, timeout → `Transient`; error envelope `message` captured, never used for branching.
-  5. `SaveBookmark_429WithRetryAfter_ExposesRetryAfter`.
+  1. `Add_PostsJsonWithBearerToken_OmitsNullFields_AndReturnsTheId`: asserts `Authorization: Bearer`, `Content-Type: application/json`, field mapping (null fields omitted) and that the bookmark id is returned.
+  2. `Add_SendsPrivateSourceUnderItsSnakeCaseName`: no link plus content sends `private_source` and `content`, with no `url`.
+  3. `Add_SuccessWithUnreadableBody_ReturnsNullId`.
+  4. `Add_ClassifiesFailuresByStatusOnly`: theory over `400/404/418 → ArticleRejected`, `401/402/403 → AccountBlocked`, `429/500/503 → Transient`; the error envelope `message` is captured, never used for branching.
+  5. `Add_Timeout_IsTransientWithoutAStatus` and `Add_NetworkFailure_IsTransientWithoutAStatus`.
+  6. `Add_ReadsRetryAfter`: a `429` exposes `Retry-After`.
 
 ### Module F: Instapaper OAuth Connection
-- **Class:** `InstapaperOAuthServiceTests`
+The flow is split across `InstapaperOAuthClient` (token exchange, authorize URL) and the endpoints (state cookie, callback), so it is tested in `InstapaperOAuthClientTests` and `InstapaperConnectionTests`.
 - **Scenarios:**
-  1. `BuildAuthorizeUrl_UsesConfiguredPublicBaseUrlForRedirectUri`.
-  2. `HandleCallback_StateMismatchOrDifferentUser_Rejects`.
-  3. `HandleCallback_ValidCode_ExchangesFormEncodedAndStoresEncryptedToken`: Asserts form fields `client_id`, `client_secret`, `redirect_uri`, `code`; stores `user.id`/`user.username`; clears blocked state.
-  4. `HandleCallback_TokenEndpointError_ReturnsReasonCode`: `invalid_grant` / `invalid_client` / `unauthorized_client`; `error=access_denied` callback.
+  1. `InstapaperConnectionTests.Connect_Configured_RedirectsToInstapaperAndSetsProtectedStateCookie`: `redirect_uri` is built from the configured `PublicBaseUrl`, never from the `Host` header. `InstapaperOAuthClientTests.AuthorizeUrl_EscapesEveryValue` covers URL building.
+  2. `InstapaperConnectionTests.Callback_WrongState_IsRejectedWithoutExchange`, `Callback_WithoutPriorConnect_IsRejected`, `Callback_StateIsSingleUse` and `Callback_StateIssuedToAnotherUser_IsRejected`.
+  3. `InstapaperOAuthClientTests.Exchange_PostsFormToTokenEndpoint_AndReadsNestedUser`: form fields `client_id`, `client_secret`, `redirect_uri`, `code`; reads `user.id`/`user.username`. `InstapaperConnectionTests.Callback_ValidState_ExchangesCodeStoresEncryptedTokenAndClearsBlock` covers storage and clearing the blocked state.
+  4. `InstapaperOAuthClientTests.Exchange_Failure_MapsToKnownReason` (`invalid_grant` / `invalid_client` / `unauthorized_client`) and `InstapaperConnectionTests.Callback_ExchangeFails_RedirectsWithReasonAndStoresNothing`; `Callback_ProviderError_MapsToFixedReason` covers the `error=access_denied` callback.
 
 ### Module F2: Instapaper Account Verification & Connection Endpoints
 - **Class:** `InstapaperAccountClientTests`: sends `GET /api/2/me` with the Bearer token and reads `id`/`username`/`premium`; the outcome depends on the status only (`200` valid, `401`/`403` rejected, `402`/`429`/`5xx`/`404` unavailable, with a misleading error message ignored); an unreadable `200` body is still valid; network failure is reported, not thrown.
@@ -65,14 +73,19 @@
 - **Class:** `InstapaperFormsTests` (client): the token form model and the callback message mapping (no URL text is echoed).
 
 ### Module G: API Integration (WebApplicationFactory + in-memory SQLite)
-- **Class:** `ApiIntegrationTests`
+There is no single `ApiIntegrationTests` class: each scenario lives with the feature it exercises.
 - **Scenarios:**
-  1. `Unprovisioned_ApiRoutesReturn428_ExceptBootstrapAndHealthz`.
-  2. `Bootstrap_SecondCall_Returns403`.
-  3. `RegisterWithToken_ExpiredOrConsumedToken_Returns400`.
-  4. `Feeds_OtherUsersFeed_Returns404OnAllRoutes`: Tenancy isolation across GET/PUT/DELETE/articles/sync.
-  5. `MutatingRequest_WithoutXsrfHeader_IsRejected` (see Module H).
-  6. `AdminRoutes_NonAdmin_Returns403`.
+  1. `BootstrapEndpointsTests.Unprovisioned_ApiRoutesReturn428_ExceptBootstrapAndHealthz`.
+  2. `BootstrapEndpointsTests.Bootstrap_SecondCall_Returns403`.
+  3. `UserManagementTests.RegisterWithToken_ExpiredOrConsumedToken_Returns400`.
+  4. Tenancy isolation is tested per route in `FeedEndpointsTests`, each answering `404` and changing nothing: `Get_ReturnsTheFeed_AndHidesItFromOtherUsers`, `Articles_OfSomeoneElsesFeed_Returns404`, `Update_SomeoneElsesFeedOrUnknownFeed_Returns404`, `Delete_SomeoneElsesFeed_Returns404_AndKeepsIt`, `Sync_SomeoneElsesFeedOrUnknownFeed_Returns404`, `Favicon_OfSomeoneElsesFeed_Returns404_WithoutALookup`, `SyncArticle_SomeoneElsesOrUnknownArticle_Returns404_AndChangesNothing`. `List_ReturnsOnlyTheCallersFeeds` covers listing.
+  3b. Immediate read on add (`FeedEndpointsTests`): `Create_ReadsTheFeedAtOnce_SoItsArticlesAreListed_ButPushesNothingYet` (pending and skipped articles stored, state `Scheduled`, Instapaper not called), `Create_UnreadableFeed_StillAddsIt_RecordsTheError_AndWaitsAFullIntervalBeforeRetrying` and `Create_RevivingADeletedFeed_ReadsItAgain_WithoutDuplicatingItsHistory`. `TestWebApplicationFactory.FeedFetcher` returns an empty feed by default for this reason.
+  3a. Duplicate feeds (`FeedEndpointsTests`): `Create_SameUrlTwice_IsRejectedForTheSameUserOnly`, `Create_TheSameUrlWrittenDifferently_IsStillADuplicate`, `Create_DifferentQueryString_IsADifferentFeed`, `Inspect_AFeedTheCallerAlreadyHas_Returns400OnTheUrl_WithoutFetching` and `Inspect_SomeoneElsesFeedOrADeletedOne_IsNotADuplicate`. The add-feed modal's reveal behaviour lives in the Razor component and is not unit-tested.
+  4a. `FeedEndpointsTests.SyncArticle_*` (`POST /api/feeds/{id}/articles/{articleId}/sync`): pushes immediately for a skipped, failed and pushed article and stores the bookmark id; a transient failure reports `Pending` with a retry scheduled; a rejection reports `Failed` and turns the feed to `Warning`; a `401` keeps the article `Pending` and pauses pushes; `409` without credentials or while blocked, with Instapaper not contacted. `QueueRoute_IsGone` checks the old `/queue` route no longer exists.
+  5. `AntiforgeryTests.MutatingRequest_WithoutXsrfHeader_IsRejected` (see Module H).
+  6. `UserManagementTests.AdminRoutes_NonAdmin_Returns403`.
+  7. `HostSmokeTests`: `/healthz`, the `/api/*` `404` catch-all, SPA routes and the Blazor framework files, startup migrations, token encryption wiring and data/key directory creation.
+- **Persistence (`AppDbContextTests`):** enums stored as strings, UTC date handling, unique deduplication and invite-hash indexes, cascade and restrict delete behaviour, WAL and busy-timeout pragmas, and migrations matching the model.
 - **Test client:** API tests use `CreateBrowserClient()` (tests/Server.Tests/Infrastructure/BrowserClient.cs), which keeps cookies and echoes `XSRF-TOKEN` like the WASM client. Plain `CreateClient()` sends no header and is used only to assert rejections.
 
 ### Module H: Anti-Forgery (WebApplicationFactory)

@@ -20,7 +20,7 @@ public static class FeedEndpoints
         app.MapGet("/api/feeds", ListAsync).RequireAuthorization();
         app.MapGet("/api/feeds/{id:guid}", GetAsync).RequireAuthorization();
         app.MapGet("/api/feeds/{id:guid}/articles", ArticlesAsync).RequireAuthorization();
-        app.MapPost("/api/feeds/{id:guid}/articles/{articleId:guid}/queue", QueueArticleAsync).RequireAuthorization();
+        app.MapPost("/api/feeds/{id:guid}/articles/{articleId:guid}/sync", SyncArticleAsync).RequireAuthorization();
         app.MapPut("/api/feeds/{id:guid}", UpdateAsync).RequireAuthorization();
         app.MapDelete("/api/feeds/{id:guid}", DeleteAsync).RequireAuthorization();
         app.MapPost("/api/feeds/{id:guid}/sync", SyncAsync).RequireAuthorization();
@@ -28,13 +28,42 @@ public static class FeedEndpoints
         return app;
     }
 
+    private const string DuplicateFeedMessage = "You have already added this feed.";
+
+    /// <summary>The same address written differently (scheme/host case, default port, fragment) counts as the same feed.</summary>
+    internal static string NormalizeUrl(string url) =>
+        Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri)
+            ? uri.GetComponents(UriComponents.AbsoluteUri & ~UriComponents.Fragment, UriFormat.UriEscaped)
+            : url.Trim();
+
+    /// <summary>The caller's feed with this URL, deleted ones included; a live feed is preferred over a deleted one.</summary>
+    private static async Task<FeedSubscription?> FindByUrlAsync(AppDbContext db, Guid userId, string url, CancellationToken ct)
+    {
+        var wanted = NormalizeUrl(url);
+        var feeds = await db.FeedSubscriptions.IgnoreQueryFilters().Where(f => f.UserId == userId).ToListAsync(ct);
+        return feeds.Where(f => NormalizeUrl(f.FeedUrl) == wanted)
+            .OrderBy(f => f.DeletedUtc != null).ThenBy(f => f.CreatedUtc)
+            .FirstOrDefault();
+    }
+
     private static async Task<IResult> InspectAsync(
-        InspectFeedRequest request, IFeedFetcher fetcher, TimeProvider clock, CancellationToken ct)
+        InspectFeedRequest request, IFeedFetcher fetcher, UserManager<ApplicationUser> userManager, AppDbContext db,
+        TimeProvider clock, HttpContext httpContext, CancellationToken ct)
     {
         var errors = ValidateUrlAndBackfill(request.FeedUrl, request.BackfillValue, request.BackfillUnit);
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);
+        }
+
+        // Refuse a duplicate before fetching anything, so the user finds out as soon as they enter the address.
+        if (!Guid.TryParse(userManager.GetUserId(httpContext.User), out var userId))
+        {
+            return TypedResults.Unauthorized();
+        }
+        if (await FindByUrlAsync(db, userId, request.FeedUrl, ct) is { DeletedUtc: null })
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["feedUrl"] = [DuplicateFeedMessage] });
         }
 
         ParsedFeed feed;
@@ -60,6 +89,7 @@ public static class FeedEndpoints
         CreateFeedRequest request,
         UserManager<ApplicationUser> userManager,
         AppDbContext db,
+        FeedPoller poller,
         TimeProvider clock,
         FeedSyncTracker tracker,
         HttpContext httpContext,
@@ -86,16 +116,10 @@ public static class FeedEndpoints
         }
 
         var url = request.FeedUrl.Trim();
-        var existing = await db.FeedSubscriptions.IgnoreQueryFilters()
-            .Where(f => f.UserId == user.Id && f.FeedUrl == url)
-            .OrderBy(f => f.DeletedUtc != null).ThenBy(f => f.CreatedUtc)
-            .FirstOrDefaultAsync(ct);
+        var existing = await FindByUrlAsync(db, user.Id, url, ct);
         if (existing is { DeletedUtc: null })
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["feedUrl"] = ["You have already added this feed."],
-            });
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["feedUrl"] = [DuplicateFeedMessage] });
         }
 
         var now = clock.GetUtcNow().UtcDateTime;
@@ -110,9 +134,10 @@ public static class FeedEndpoints
             existing.HealthStatus = FeedHealthStatus.Healthy;
             existing.LastErrorMessage = null;
             existing.ConsecutiveFailureCount = 0;
-            existing.NextPollUtc = now;
+            existing.NextPollUtc = now.AddMinutes(existing.PollIntervalMinutes); // not due while we read it below
             await db.SaveChangesAsync(ct);
 
+            await PollNewFeedAsync(existing, poller, db, now, ct);
             var revived = (await LoadSummariesAsync(db, tracker, clock, user.Id, existing.Id, ct)).Single();
             return TypedResults.Created($"/api/feeds/{existing.Id}", revived);
         }
@@ -127,12 +152,29 @@ public static class FeedEndpoints
             FallbackToUrlIfContentMissing = request.FallbackToUrlIfContentMissing,
             BackfillCutoffUtc = Backfill.Cutoff(now, request.BackfillValue, request.BackfillUnit),
             CreatedUtc = now,
-            NextPollUtc = now,
+            NextPollUtc = now.AddMinutes(request.PollIntervalMinutes), // not due while we read it below
         };
         db.FeedSubscriptions.Add(feed);
         await db.SaveChangesAsync(ct);
 
-        return TypedResults.Created($"/api/feeds/{feed.Id}", ToDto(feed, 0, 0, 0, FeedSyncState.Scheduled));
+        await PollNewFeedAsync(feed, poller, db, now, ct);
+        var created = (await LoadSummariesAsync(db, tracker, clock, user.Id, feed.Id, ct)).Single();
+        return TypedResults.Created($"/api/feeds/{feed.Id}", created);
+    }
+
+    /// <summary>
+    /// Reads a newly added feed straight away so its articles can be listed at once; nothing is sent to Instapaper here.
+    /// When the read worked, the feed is made due again so the next tick pushes the new articles, as before.
+    /// When it failed, the poller has already recorded the error and the feed waits a full interval.
+    /// </summary>
+    private static async Task PollNewFeedAsync(FeedSubscription feed, FeedPoller poller, AppDbContext db, DateTime now, CancellationToken ct)
+    {
+        await poller.PollAsync(feed.Id, ct);
+        if (feed.ConsecutiveFailureCount == 0)
+        {
+            feed.NextPollUtc = now;
+            await db.SaveChangesAsync(ct);
+        }
     }
 
     private static async Task<IResult> ListAsync(
@@ -199,43 +241,49 @@ public static class FeedEndpoints
         return TypedResults.Ok((await LoadSummariesAsync(db, tracker, clock, userId, id, ct)).Single());
     }
 
-    /// <summary>Queues a skipped backlog article: it becomes Pending and is sent by the next push run. 409 for any other status.</summary>
-    private static async Task<IResult> QueueArticleAsync(
-        Guid id, Guid articleId, UserManager<ApplicationUser> userManager, AppDbContext db, FeedSyncTracker tracker, TimeProvider clock,
+    /// <summary>
+    /// Pushes one article to Instapaper right now, whatever its status. Always 200 once a push was attempted (the body
+    /// reports the outcome); 409 when the user has no usable Instapaper connection; 404 for another user's article.
+    /// </summary>
+    private static async Task<IResult> SyncArticleAsync(
+        Guid id, Guid articleId, UserManager<ApplicationUser> userManager, AppDbContext db, ArticlePusher pusher,
         HttpContext httpContext, CancellationToken ct)
     {
-        if (!Guid.TryParse(userManager.GetUserId(httpContext.User), out var userId))
+        var user = await userManager.GetUserAsync(httpContext.User);
+        if (user is null)
         {
             return TypedResults.Unauthorized();
         }
 
         var article = await db.FeedArticles.Include(a => a.FeedSubscription).SingleOrDefaultAsync(
-            a => a.Id == articleId && a.FeedSubscriptionId == id && a.FeedSubscription.UserId == userId, ct);
+            a => a.Id == articleId && a.FeedSubscriptionId == id && a.FeedSubscription.UserId == user.Id, ct);
         if (article is null)
         {
             return TypedResults.NotFound(); // also what another user's article looks like
         }
 
-        if (article.Status != SyncStatus.SkippedBacklog)
+        if (user.EncryptedInstapaperAccessToken is null)
         {
-            return TypedResults.Json(new { error = "Only skipped articles can be queued." }, statusCode: StatusCodes.Status409Conflict);
+            return Conflict("Connect your Instapaper account in Settings before syncing articles.");
+        }
+        if (user.InstapaperBlockedReason is { } blocked)
+        {
+            return Conflict($"Pushes to Instapaper are paused ({blocked}). Reconnect or resume in Settings.");
+        }
+        if (!await pusher.PushNowAsync(article, user, ct))
+        {
+            return Conflict(user.InstapaperBlockedReason ?? "The stored Instapaper token could not be read. Reconnect Instapaper.");
         }
 
-        article.Status = SyncStatus.Pending;
-        article.RetryCount = 0;
-        article.NextRetryUtc = null;
-        article.LastErrorMessage = null;
-
-        // Also make the feed due, as a manual sync does, so the next tick handles it (and the UI follows along).
-        var now = clock.GetUtcNow().UtcDateTime;
-        if (!tracker.IsSyncing(id) && article.FeedSubscription.NextPollUtc > now)
-        {
-            article.FeedSubscription.NextPollUtc = now;
-        }
-
-        await db.SaveChangesAsync(ct);
-        return TypedResults.Ok(ToArticleDto(article));
+        await FeedHealth.RefreshAsync(db, id, ct); // the outcome may change the feed's health
+        return TypedResults.Ok(new ArticleSyncResponse(
+            article.Status.ToString(),
+            article.Status == SyncStatus.Pushed ? article.PushedUtc : null,
+            article.LastErrorMessage));
     }
+
+    private static IResult Conflict(string message) =>
+        TypedResults.Json(new { error = message }, statusCode: StatusCodes.Status409Conflict);
 
     private static FeedArticleDto ToArticleDto(FeedArticle a) => new()
     {

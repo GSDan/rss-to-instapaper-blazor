@@ -7,7 +7,9 @@ using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using RssToInstapaper.Server.Feeds;
 using RssToInstapaper.Server.Ingestion;
+using RssToInstapaper.Server.Instapaper;
 using RssToInstapaper.Server.Persistence;
+using RssToInstapaper.Server.Security;
 using RssToInstapaper.Server.Tests.Infrastructure;
 using RssToInstapaper.Shared.Contracts;
 
@@ -110,6 +112,67 @@ public sealed class FeedEndpointsTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task Create_ReadsTheFeedAtOnce_SoItsArticlesAreListed_ButPushesNothingYet()
+    {
+        var now = DateTime.UtcNow;
+        _factory.FeedFetcher.FetchAsync(default!, default).ReturnsForAnyArgs(new ParsedFeed("Feed",
+        [
+            new FeedItemInfo { Id = "new", Link = "https://blog.example.com/new", Title = "New", PublishedUtc = now.AddDays(-1) },
+            new FeedItemInfo { Id = "old", Link = "https://blog.example.com/old", Title = "Old", PublishedUtc = now.AddDays(-60) },
+        ]));
+        await ConnectInstapaperAsync();
+
+        var response = await _client.PostAsJsonAsync("/api/feeds", new CreateFeedRequest
+        {
+            FeedUrl = Url, Title = "Feed", BackfillValue = 2, BackfillUnit = BackfillUnit.Weeks,
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var dto = (await response.Content.ReadFromJsonAsync<FeedSummaryDto>())!;
+        dto.LastPolledUtc.Should().BeCloseTo(now, TimeSpan.FromMinutes(1));
+        dto.TotalArticlesTracked.Should().Be(1, "the old item is skipped backlog, which isn't counted");
+        dto.SyncState.Should().Be(FeedSyncState.Scheduled, "the next tick sends the pending article");
+
+        var page = (await _client.GetFromJsonAsync<FeedArticlePage>($"/api/feeds/{dto.Id}/articles"))!;
+        page.Items.Select(a => (a.Title, a.Status)).Should().BeEquivalentTo([("New", "Pending"), ("Old", "SkippedBacklog")]);
+        await _factory.BookmarkClient.DidNotReceiveWithAnyArgs().AddAsync(default!, default!, default);
+    }
+
+    [Fact]
+    public async Task Create_UnreadableFeed_StillAddsIt_RecordsTheError_AndWaitsAFullIntervalBeforeRetrying()
+    {
+        _factory.FeedFetcher.FetchAsync(default!, default).ThrowsAsyncForAnyArgs(new FeedFetchException("The feed could not be reached."));
+
+        var response = await _client.PostAsJsonAsync("/api/feeds", new CreateFeedRequest { FeedUrl = Url, Title = "Feed", PollIntervalMinutes = 120 });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var dto = (await response.Content.ReadFromJsonAsync<FeedSummaryDto>())!;
+        dto.LastErrorMessage.Should().Be("The feed could not be reached.");
+        dto.LastPolledUtc.Should().BeNull();
+        dto.SyncState.Should().Be(FeedSyncState.Idle);
+        dto.NextPollUtc.Should().BeCloseTo(DateTime.UtcNow.AddHours(2), TimeSpan.FromMinutes(1));
+        (await _client.GetFromJsonAsync<FeedArticlePage>($"/api/feeds/{dto.Id}/articles"))!.Items.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Create_RevivingADeletedFeed_ReadsItAgain_WithoutDuplicatingItsHistory()
+    {
+        var item = new FeedItemInfo { Id = "a", Link = "https://blog.example.com/a", Title = "A", PublishedUtc = DateTime.UtcNow.AddDays(-1) };
+        _factory.FeedFetcher.FetchAsync(default!, default).ReturnsForAnyArgs(new ParsedFeed("Feed", [item]));
+        var feed = await CreateFeedAsync(_client);
+        await _client.DeleteAsync($"/api/feeds/{feed.Id}");
+        _factory.FeedFetcher.FetchAsync(default!, default).ReturnsForAnyArgs(new ParsedFeed("Feed",
+            [item, new FeedItemInfo { Id = "b", Link = "https://blog.example.com/b", Title = "B", PublishedUtc = DateTime.UtcNow }]));
+
+        var revived = (await (await _client.PostAsJsonAsync("/api/feeds", new CreateFeedRequest { FeedUrl = Url, Title = "Feed" }))
+            .Content.ReadFromJsonAsync<FeedSummaryDto>())!;
+
+        revived.Id.Should().Be(feed.Id);
+        revived.TotalArticlesTracked.Should().Be(2, "A is kept once, B is new");
+        revived.SyncState.Should().Be(FeedSyncState.Scheduled);
+    }
+
+    [Fact]
     public async Task Create_InvalidInput_Returns400WithFieldErrors()
     {
         var response = await _client.PostAsJsonAsync("/api/feeds", new CreateFeedRequest
@@ -135,6 +198,62 @@ public sealed class FeedEndpointsTests : IAsyncLifetime, IDisposable
         using var other = _factory.CreateBrowserClient(out _);
         await LoginAsync(other, "other");
         (await other.PostAsJsonAsync("/api/feeds", request)).StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
+    [Theory]
+    [InlineData("HTTPS://Feeds.Example.com/rss?token=abc")]
+    [InlineData("https://feeds.example.com:443/rss?token=abc")]
+    [InlineData("  https://feeds.example.com/rss?token=abc#top  ")]
+    public async Task Create_TheSameUrlWrittenDifferently_IsStillADuplicate(string variant)
+    {
+        (await _client.PostAsJsonAsync("/api/feeds", new CreateFeedRequest { FeedUrl = Url, Title = "Feed" })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var response = await _client.PostAsJsonAsync("/api/feeds", new CreateFeedRequest { FeedUrl = variant, Title = "Again" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadFromJsonAsync<HttpValidationProblemDetails>())!.Errors.Should().ContainKey("feedUrl");
+        (await _client.GetFromJsonAsync<List<FeedSummaryDto>>("/api/feeds"))!.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Create_DifferentQueryString_IsADifferentFeed()
+    {
+        await _client.PostAsJsonAsync("/api/feeds", new CreateFeedRequest { FeedUrl = Url, Title = "Feed" });
+
+        var response = await _client.PostAsJsonAsync("/api/feeds", new CreateFeedRequest { FeedUrl = "https://feeds.example.com/rss?token=other", Title = "Other" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created, "the token is part of the address");
+    }
+
+    [Fact]
+    public async Task Inspect_AFeedTheCallerAlreadyHas_Returns400OnTheUrl_WithoutFetching()
+    {
+        await _client.PostAsJsonAsync("/api/feeds", new CreateFeedRequest { FeedUrl = Url, Title = "Feed" });
+        _factory.FeedFetcher.ClearReceivedCalls(); // adding the feed read it; only inspect is under test
+
+        var response = await _client.PostAsJsonAsync("/api/feeds/inspect", new InspectFeedRequest { FeedUrl = "HTTPS://feeds.example.com/rss?token=abc" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadFromJsonAsync<HttpValidationProblemDetails>())!.Errors["feedUrl"].Should().ContainSingle()
+            .Which.Should().Contain("already added");
+        await _factory.FeedFetcher.DidNotReceiveWithAnyArgs().FetchAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task Inspect_SomeoneElsesFeedOrADeletedOne_IsNotADuplicate()
+    {
+        _factory.FeedFetcher.FetchAsync(default!, default).ReturnsForAnyArgs(new ParsedFeed("My Feed", []));
+        var feed = await CreateFeedAsync(_client);
+        await _factory.CreateUserAsync("other");
+        using var other = _factory.CreateBrowserClient(out _);
+        await LoginAsync(other, "other");
+
+        (await other.PostAsJsonAsync("/api/feeds/inspect", new InspectFeedRequest { FeedUrl = Url })).StatusCode
+            .Should().Be(HttpStatusCode.OK, "feeds are private to their owner");
+
+        await _client.DeleteAsync($"/api/feeds/{feed.Id}");
+        (await _client.PostAsJsonAsync("/api/feeds/inspect", new InspectFeedRequest { FeedUrl = Url })).StatusCode
+            .Should().Be(HttpStatusCode.OK, "a deleted feed can be added again");
     }
 
     [Fact]
@@ -300,9 +419,9 @@ public sealed class FeedEndpointsTests : IAsyncLifetime, IDisposable
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var now = DateTime.UtcNow;
         db.FeedArticles.AddRange(
-            new RssToInstapaper.Server.Persistence.Entities.FeedArticle { FeedSubscriptionId = feedId, ArticleDeduplicationHash = "Old", Title = "Old", PublishedUtc = now.AddDays(-3), Status = RssToInstapaper.Server.Persistence.Entities.SyncStatus.Pushed },
-            new RssToInstapaper.Server.Persistence.Entities.FeedArticle { FeedSubscriptionId = feedId, ArticleDeduplicationHash = "New", Title = "New", PublishedUtc = now.AddDays(-1), Status = RssToInstapaper.Server.Persistence.Entities.SyncStatus.Failed, LastErrorMessage = "boom" },
-            new RssToInstapaper.Server.Persistence.Entities.FeedArticle { FeedSubscriptionId = feedId, ArticleDeduplicationHash = "Backlog", Title = "Backlog", PublishedUtc = now.AddDays(-9), Status = RssToInstapaper.Server.Persistence.Entities.SyncStatus.SkippedBacklog });
+            new RssToInstapaper.Server.Persistence.Entities.FeedArticle { FeedSubscriptionId = feedId, ArticleDeduplicationHash = "Old", ArticleUrl = "https://blog.example.com/old", Title = "Old", PublishedUtc = now.AddDays(-3), Status = RssToInstapaper.Server.Persistence.Entities.SyncStatus.Pushed },
+            new RssToInstapaper.Server.Persistence.Entities.FeedArticle { FeedSubscriptionId = feedId, ArticleDeduplicationHash = "New", ArticleUrl = "https://blog.example.com/new", Title = "New", PublishedUtc = now.AddDays(-1), Status = RssToInstapaper.Server.Persistence.Entities.SyncStatus.Failed, LastErrorMessage = "boom" },
+            new RssToInstapaper.Server.Persistence.Entities.FeedArticle { FeedSubscriptionId = feedId, ArticleDeduplicationHash = "Backlog", ArticleUrl = "https://blog.example.com/backlog", Title = "Backlog", PublishedUtc = now.AddDays(-9), Status = RssToInstapaper.Server.Persistence.Entities.SyncStatus.SkippedBacklog });
         await db.SaveChangesAsync();
     }
 
@@ -467,7 +586,7 @@ public sealed class FeedEndpointsTests : IAsyncLifetime, IDisposable
         (await _client.GetFromJsonAsync<FeedSummaryDto>($"/api/feeds/{feed.Id}"))!.Title.Should().Be("Feed");
     }
 
-    // ---- Queue a skipped article ---------------------------------------------------------------------------------
+    // ---- Manual sync of one article ------------------------------------------------------------------------------
 
     private async Task<Guid> ArticleIdAsync(Guid feedId, string title)
     {
@@ -476,36 +595,139 @@ public sealed class FeedEndpointsTests : IAsyncLifetime, IDisposable
             .Where(a => a.FeedSubscriptionId == feedId && a.Title == title).Select(a => a.Id).SingleAsync();
     }
 
+    private async Task ConnectInstapaperAsync(string? blockedReason = null)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var user = await db.Users.SingleAsync(u => u.UserName == "reader");
+        user.EncryptedInstapaperAccessToken = scope.ServiceProvider.GetRequiredService<ITokenEncryptionService>().Protect("token");
+        user.InstapaperBlockedReason = blockedReason;
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<RssToInstapaper.Server.Persistence.Entities.FeedArticle> LoadArticleAsync(Guid articleId)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<AppDbContext>().FeedArticles.AsNoTracking().SingleAsync(a => a.Id == articleId);
+    }
+
+    private Task<HttpResponseMessage> SyncArticleAsync(HttpClient client, Guid feedId, Guid articleId) =>
+        client.PostAsync($"/api/feeds/{feedId}/articles/{articleId}/sync", content: null);
+
+    [Theory]
+    [InlineData("Backlog")] // SkippedBacklog
+    [InlineData("New")]     // Failed
+    [InlineData("Old")]     // Pushed
+    public async Task SyncArticle_PushesItImmediately_WhateverItsStatus(string title)
+    {
+        var feed = await CreateFeedAsync(_client);
+        await SeedArticlesAsync(feed.Id);
+        await ConnectInstapaperAsync();
+        var id = await ArticleIdAsync(feed.Id, title);
+        _factory.BookmarkClient.AddAsync(default!, default!, default).ReturnsForAnyArgs(Task.FromResult<long?>(77));
+
+        var response = await SyncArticleAsync(_client, feed.Id, id);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var result = (await response.Content.ReadFromJsonAsync<ArticleSyncResponse>())!;
+        result.Status.Should().Be("Pushed");
+        result.SyncedAtUtc.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1));
+        result.LastErrorMessage.Should().BeNull();
+        await _factory.BookmarkClient.Received(1).AddAsync("token", Arg.Any<BookmarkRequest>(), Arg.Any<CancellationToken>());
+        var stored = await LoadArticleAsync(id);
+        stored.Status.Should().Be(RssToInstapaper.Server.Persistence.Entities.SyncStatus.Pushed);
+        stored.InstapaperBookmarkId.Should().Be(77);
+    }
+
     [Fact]
-    public async Task Queue_TurnsASkippedArticleIntoAPendingOne()
+    public async Task SyncArticle_TransientFailure_ReportsPendingWithARetryScheduled()
+    {
+        var feed = await CreateFeedAsync(_client);
+        await SeedArticlesAsync(feed.Id);
+        await ConnectInstapaperAsync();
+        var id = await ArticleIdAsync(feed.Id, "Backlog");
+        _factory.BookmarkClient.AddAsync(default!, default!, default).ThrowsAsyncForAnyArgs(
+            new InstapaperApiException(503, InstapaperErrorCategory.Transient, "Service unavailable"));
+
+        var response = await SyncArticleAsync(_client, feed.Id, id);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, "a push was attempted; the body reports the outcome");
+        var result = (await response.Content.ReadFromJsonAsync<ArticleSyncResponse>())!;
+        result.Status.Should().Be("Pending");
+        result.SyncedAtUtc.Should().BeNull();
+        result.LastErrorMessage.Should().Be("Service unavailable");
+        var stored = await LoadArticleAsync(id);
+        stored.RetryCount.Should().Be(1);
+        stored.NextRetryUtc.Should().BeAfter(DateTime.UtcNow);
+    }
+
+    [Fact]
+    public async Task SyncArticle_RejectedArticle_ReportsFailed_AndTheFeedTurnsToWarning()
+    {
+        var feed = await CreateFeedAsync(_client);
+        await SeedArticlesAsync(feed.Id);
+        await ConnectInstapaperAsync();
+        var id = await ArticleIdAsync(feed.Id, "Backlog");
+        _factory.BookmarkClient.AddAsync(default!, default!, default).ThrowsAsyncForAnyArgs(
+            new InstapaperApiException(400, InstapaperErrorCategory.ArticleRejected, "Bad URL"));
+
+        var result = (await (await SyncArticleAsync(_client, feed.Id, id)).Content.ReadFromJsonAsync<ArticleSyncResponse>())!;
+
+        result.Status.Should().Be("Failed");
+        result.LastErrorMessage.Should().Be("Bad URL");
+        (await _client.GetFromJsonAsync<FeedSummaryDto>($"/api/feeds/{feed.Id}"))!.HealthStatus.Should().Be("Warning");
+    }
+
+    [Fact]
+    public async Task SyncArticle_AccountRefused_KeepsTheArticlePending_AndPausesPushes()
+    {
+        var feed = await CreateFeedAsync(_client);
+        await SeedArticlesAsync(feed.Id);
+        await ConnectInstapaperAsync();
+        var id = await ArticleIdAsync(feed.Id, "New");
+        _factory.BookmarkClient.AddAsync(default!, default!, default).ThrowsAsyncForAnyArgs(
+            new InstapaperApiException(401, InstapaperErrorCategory.AccountBlocked, "Invalid token"));
+
+        var response = await SyncArticleAsync(_client, feed.Id, id);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await response.Content.ReadFromJsonAsync<ArticleSyncResponse>())!.Status.Should().Be("Pending");
+        (await _client.GetFromJsonAsync<MeResponse>("/api/auth/me"))!.InstapaperBlockedReason.Should().Be("HTTP 401: Invalid token");
+        (await SyncArticleAsync(_client, feed.Id, id)).StatusCode.Should().Be(HttpStatusCode.Conflict, "pushes are now paused");
+    }
+
+    [Fact]
+    public async Task SyncArticle_WithoutInstapaperCredentials_Returns409_WithoutCallingInstapaper()
     {
         var feed = await CreateFeedAsync(_client);
         await SeedArticlesAsync(feed.Id);
         var id = await ArticleIdAsync(feed.Id, "Backlog");
-        await SetNextPollAsync(feed.Id, DateTime.UtcNow.AddHours(1));
-        (await StateAsync(feed.Id)).Should().Be(FeedSyncState.Idle);
 
-        var response = await _client.PostAsync($"/api/feeds/{feed.Id}/articles/{id}/queue", content: null);
+        var response = await SyncArticleAsync(_client, feed.Id, id);
 
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        (await response.Content.ReadFromJsonAsync<FeedArticleDto>())!.Status.Should().Be("Pending");
-        (await StateAsync(feed.Id)).Should().Be(FeedSyncState.Scheduled, "the feed is made due for the next tick");
-        var skipped = (await _client.GetFromJsonAsync<FeedArticlePage>($"/api/feeds/{feed.Id}/articles?statusFilter=Skipped"))!;
-        skipped.Items.Should().BeEmpty();
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("\"error\"");
+        await _factory.BookmarkClient.DidNotReceiveWithAnyArgs().AddAsync(default!, default!, default);
+        (await LoadArticleAsync(id)).Status.Should().Be(RssToInstapaper.Server.Persistence.Entities.SyncStatus.SkippedBacklog);
     }
 
     [Fact]
-    public async Task Queue_AnArticleThatIsNotSkipped_Returns409()
+    public async Task SyncArticle_WhilePushesAreBlocked_Returns409_WithoutCallingInstapaper()
     {
         var feed = await CreateFeedAsync(_client);
         await SeedArticlesAsync(feed.Id);
-        var id = await ArticleIdAsync(feed.Id, "Old"); // Pushed
+        await ConnectInstapaperAsync(blockedReason: "HTTP 402: Quota");
+        var id = await ArticleIdAsync(feed.Id, "Backlog");
 
-        (await _client.PostAsync($"/api/feeds/{feed.Id}/articles/{id}/queue", content: null)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var response = await SyncArticleAsync(_client, feed.Id, id);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("HTTP 402: Quota");
+        await _factory.BookmarkClient.DidNotReceiveWithAnyArgs().AddAsync(default!, default!, default);
     }
 
     [Fact]
-    public async Task Queue_SomeoneElsesArticle_Returns404_AndChangesNothing()
+    public async Task SyncArticle_SomeoneElsesOrUnknownArticle_Returns404_AndChangesNothing()
     {
         var feed = await CreateFeedAsync(_client);
         await SeedArticlesAsync(feed.Id);
@@ -514,7 +736,20 @@ public sealed class FeedEndpointsTests : IAsyncLifetime, IDisposable
         using var other = _factory.CreateBrowserClient(out _);
         await LoginAsync(other, "other");
 
-        (await other.PostAsync($"/api/feeds/{feed.Id}/articles/{id}/queue", content: null)).StatusCode.Should().Be(HttpStatusCode.NotFound);
-        (await _client.GetFromJsonAsync<FeedArticlePage>($"/api/feeds/{feed.Id}/articles?statusFilter=Skipped"))!.Items.Should().ContainSingle();
+        (await SyncArticleAsync(other, feed.Id, id)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await SyncArticleAsync(_client, feed.Id, Guid.NewGuid())).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await SyncArticleAsync(_client, Guid.NewGuid(), id)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        await _factory.BookmarkClient.DidNotReceiveWithAnyArgs().AddAsync(default!, default!, default);
+        (await LoadArticleAsync(id)).Status.Should().Be(RssToInstapaper.Server.Persistence.Entities.SyncStatus.SkippedBacklog);
+    }
+
+    [Fact]
+    public async Task QueueRoute_IsGone()
+    {
+        var feed = await CreateFeedAsync(_client);
+        await SeedArticlesAsync(feed.Id);
+        var id = await ArticleIdAsync(feed.Id, "Backlog");
+
+        (await _client.PostAsync($"/api/feeds/{feed.Id}/articles/{id}/queue", content: null)).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 }

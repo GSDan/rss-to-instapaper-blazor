@@ -131,6 +131,8 @@ The browser attaches the auth cookie automatically, so every state-changing requ
 - On the same tick, articles with `Status == Pending` and `NextRetryUtc <= DateTime.UtcNow` are pushed, independently of their feed's poll schedule.
 - After each poll, `NextPollUtc = now + PollIntervalMinutes`. Poll failures increment `ConsecutiveFailureCount`; a successful poll resets it.
 
+A newly added feed (`POST /api/feeds`) gets one immediate poll inside the request, so its articles are visible straight away. If that poll succeeds the feed is made due again, so the next tick pushes the pending articles to Instapaper and then schedules the following poll. The repeat read is harmless because items already stored are ignored. If the poll fails, the feed waits a full interval as for any failed poll.
+
 ### Per-Poll Article Processing
 1. Fetch and parse the feed (RSS 2.0 and Atom).
 2. For each item compute `ArticleDeduplicationHash = SHA256(FeedId + (item guid ?? link ?? title + published))`. Items already stored are ignored.

@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using RssToInstapaper.Server.Instapaper;
@@ -16,6 +17,91 @@ public sealed class ArticlePusherTests : IngestionTestBase
 
     private void BookmarksThrow(InstapaperApiException ex) =>
         Bookmarks.AddAsync(default!, default!, default).ThrowsAsyncForAnyArgs(ex);
+
+    private async Task<bool> PushNowAsync(Guid articleId)
+    {
+        await using var db = NewDb();
+        var article = db.FeedArticles.Include(a => a.FeedSubscription).Single(a => a.Id == articleId);
+        return await NewPusher(db).PushNowAsync(article, db.Users.Single(u => u.Id == UserId), default);
+    }
+
+    [Theory]
+    [InlineData(SyncStatus.SkippedBacklog)]
+    [InlineData(SyncStatus.Failed)]
+    [InlineData(SyncStatus.Pending)]
+    [InlineData(SyncStatus.Pushed)]
+    public async Task PushNow_PushesAnyArticleAtOnce_WhateverItsStatusOrSchedule(SyncStatus status)
+    {
+        var id = AddArticle(a =>
+        {
+            a.Status = status;
+            a.RetryCount = status == SyncStatus.Pending ? 2 : 0;
+            a.NextRetryUtc = status == SyncStatus.Pending ? Start.AddHours(3) : null;
+            a.LastErrorMessage = status == SyncStatus.Failed ? "boom" : null;
+        });
+
+        (await PushNowAsync(id)).Should().BeTrue();
+
+        var article = Load(id);
+        article.Status.Should().Be(SyncStatus.Pushed);
+        article.PushedUtc.Should().Be(Start);
+        article.NextRetryUtc.Should().BeNull();
+        article.LastErrorMessage.Should().BeNull();
+        await Bookmarks.Received(1).AddAsync(Token, Arg.Any<BookmarkRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(SyncStatus.Failed)]
+    [InlineData(SyncStatus.SkippedBacklog)]
+    public async Task PushNow_FailedOrSkippedArticle_StartsOverWithAFreshRetryBudget(SyncStatus status)
+    {
+        var id = AddArticle(a => { a.Status = status; a.RetryCount = 3; });
+        BookmarksThrow(Failure(503, InstapaperErrorCategory.Transient));
+
+        await PushNowAsync(id);
+
+        var article = Load(id);
+        article.Status.Should().Be(SyncStatus.Pending, "a transient failure schedules retry 1 rather than failing straight away");
+        article.RetryCount.Should().Be(1);
+        article.NextRetryUtc.Should().BeCloseTo(Start.AddMinutes(15), TimeSpan.FromMinutes(2));
+    }
+
+    [Fact]
+    public async Task PushNow_PendingArticleKeepsItsRetryCount_WhenTheTransientFailureRepeats()
+    {
+        var id = AddArticle(a => { a.RetryCount = 3; a.NextRetryUtc = Start.AddHours(3); });
+        BookmarksThrow(Failure(503, InstapaperErrorCategory.Transient));
+
+        await PushNowAsync(id);
+
+        Load(id).Status.Should().Be(SyncStatus.Failed, "the normal rules apply: this was the 4th attempt");
+    }
+
+    [Fact]
+    public async Task PushNow_AccountBlocked_KeepsTheArticlePendingAndPausesTheUser()
+    {
+        var id = AddArticle();
+        BookmarksThrow(Failure(401, InstapaperErrorCategory.AccountBlocked, "Invalid token"));
+
+        (await PushNowAsync(id)).Should().BeTrue();
+
+        Load(id).Status.Should().Be(SyncStatus.Pending);
+        Load(id).RetryCount.Should().Be(0);
+        LoadUser().InstapaperBlockedReason.Should().Be("HTTP 401: Invalid token");
+    }
+
+    [Fact]
+    public async Task PushNow_UnreadableToken_AttemptsNothingAndPausesTheUser()
+    {
+        var id = AddArticle();
+        Encryption.Unprotect("cipher").Throws(new CryptographicException("no key"));
+
+        (await PushNowAsync(id)).Should().BeFalse();
+
+        await Bookmarks.DidNotReceiveWithAnyArgs().AddAsync(default!, default!, default);
+        Load(id).Status.Should().Be(SyncStatus.Pending);
+        LoadUser().InstapaperBlockedReason.Should().Be(RssToInstapaper.Server.Ingestion.ArticlePusher.UnreadableTokenReason);
+    }
 
     [Fact]
     public async Task UrlOnly_SendsTheUrlTitleAndDescription_WithTheDecryptedToken()

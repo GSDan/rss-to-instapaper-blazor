@@ -95,7 +95,13 @@
 - Messages: "Feed added!" (add modal), "Changes saved" (edit modal), "Feed deleted" (after delete, on the dashboard).
 
 ### Add Feed Modal with Live Backfill Preview
-- Feed URL field with on-blur inspection (`POST /api/feeds/inspect`).
+- The modal opens with only the Feed URL field. The rest of the form (title, backfill, poll interval, content mode) appears once the feed has been checked:
+  - The check runs on blur, on Enter, or from the **Check feed** button (`POST /api/feeds/inspect`). Enter never adds a feed until the form is open.
+  - Success opens the form and pre-fills the title from the feed when it is blank.
+  - A feed the user already has (`400` on `feedUrl`) shows its error under the URL field and the form stays closed. So does an unreadable feed (`422`) or an unreachable server.
+  - If the check itself fails with another server error, the form opens with an empty title ("You can still add it").
+  - `POST /api/feeds` repeats the duplicate check, so adding can't create a duplicate either.
+- Adding reads the feed before the request returns (the button shows "Adding…" meanwhile), so the new card appears with its article counts and `/feeds/{id}` already lists the articles. The card shows the "sync scheduled" state until the next tick sends them to Instapaper.
 - Interactive backfill configuration:
   - Number input: `[ 5 ]`
   - Unit dropdown: `[ Days | Weeks | Months ]`
@@ -114,8 +120,13 @@
   - Delivery mode (`Direct Content` vs `URL Scrape`)
   - Status badge (`Pushed`, `Pending`, `Retrying (x/3)`, `Failed`)
   - Error tooltip for failed/retrying articles
-  - "Manual Sync" button for on-demand retry of specific items.
-- Skipped articles have a blue `schedule_send` icon button on the right. It calls `POST /api/feeds/{id}/articles/{articleId}/queue`, shows the toast "Article will be sent during next sync", and reloads the list.
+  - "Manual Sync" button for on-demand push of a specific item.
+- Every article row that is not already `Pushed` (so `Pending`, `Failed` and skipped ones) has a light-blue `sync` icon button on the right ("Sync this article now"). It calls `POST /api/feeds/{id}/articles/{articleId}/sync`:
+  - While the request runs the icon becomes a spinning `progress_activity` and the button is disabled.
+  - `Pushed`: the toast "Article sent to Instapaper".
+  - `Pending` (transient failure): an inline notice that Instapaper couldn't take the article now and it will be retried automatically. `Failed`: an inline notice with Instapaper's error.
+  - `409` (not connected, or pushes blocked): an inline notice with the server's message.
+  - Afterwards the feed header and the article list are reloaded.
 - The header has the same manual sync button as the dashboard cards (`Feeds/SyncButton.razor`). While the feed is not idle the page re-reads it every 3 seconds, and when the sync finishes it reloads the article table too.
 - Status filter (All / Pending / Pushed / Failed / Skipped) and pagination.
 - `Retrying (x/3)` is shown for `Pending` articles with `RetryCount > 0`, along with the next retry time.
