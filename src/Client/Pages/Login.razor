@@ -11,42 +11,32 @@
 
 <PageTitle>Sign in - RSS to Instapaper</PageTitle>
 
-<h1 class="h3 mb-4">Sign in</h1>
+<MudText Typo="Typo.h4" HtmlTag="h1" Class="mb-4">Sign in</MudText>
 
 <EditForm EditContext="_editContext" OnValidSubmit="SubmitAsync">
     <DataAnnotationsValidator />
 
     @if (_error is not null)
     {
-        <div class="alert alert-danger" role="alert">@_error</div>
+        <MudAlert Severity="Severity.Error" Class="mb-3" role="alert">@_error</MudAlert>
     }
 
-    <fieldset disabled="@_submitting">
-        <div class="mb-3">
-            <label for="username" class="form-label">Username</label>
-            <InputText id="username" class="form-control" autocomplete="username" @bind-Value="_model.Username" />
-            <ValidationMessage For="() => _model.Username" />
-        </div>
+    <MudTextField @bind-Value="_model.Username" For="() => _model.Username" Label="Username" Variant="Variant.Outlined"
+                  Class="mb-3" Disabled="_submitting" AutoFocus="true" autocomplete="username" Immediate="true" />
+    <MudTextField @bind-Value="_model.Password" For="() => _model.Password" Label="Password" Variant="Variant.Outlined"
+                  InputType="InputType.Password" Class="mb-4" Disabled="_submitting" autocomplete="current-password" Immediate="true" />
 
-        <div class="mb-4">
-            <label for="password" class="form-label">Password</label>
-            <InputText id="password" type="password" class="form-control" autocomplete="current-password"
-                       @bind-Value="_model.Password" />
-            <ValidationMessage For="() => _model.Password" />
-        </div>
-
-        <button type="submit" class="btn btn-primary">
-            @if (_submitting)
-            {
-                <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
-                <span>Signing in…</span>
-            }
-            else
-            {
-                <span>Sign in</span>
-            }
-        </button>
-    </fieldset>
+    <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Disabled="_submitting">
+        @if (_submitting)
+        {
+            <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+            <span>Signing in…</span>
+        }
+        else
+        {
+            <span>Sign in</span>
+        }
+    </MudButton>
 </EditForm>
 
 @code {

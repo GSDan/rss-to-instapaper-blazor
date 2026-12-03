@@ -11,14 +11,14 @@
 
 <PageTitle>Setup - RSS to Instapaper</PageTitle>
 
-<h1 class="h3 mb-1">Welcome to RSS to Instapaper</h1>
-<p class="text-muted mb-4">Create the administrator account to finish setting up this instance.</p>
+<MudText Typo="Typo.h4" HtmlTag="h1" Class="mb-1">Welcome to RSS to Instapaper</MudText>
+<MudText Color="Color.Secondary" Class="mb-4">Create the administrator account to finish setting up this instance.</MudText>
 
 @if (_alreadyProvisioned)
 {
-    <div class="alert alert-info" role="status">
-        This instance has already been set up. <a href="" class="alert-link">Continue to the app</a>.
-    </div>
+    <MudAlert Severity="Severity.Info" role="status">
+        This instance has already been set up. <MudLink Href="/">Continue to the app</MudLink>.
+    </MudAlert>
 }
 else if (_model is not null && _editContext is not null)
 {
@@ -27,104 +27,61 @@ else if (_model is not null && _editContext is not null)
 
         @foreach (var error in _generalErrors)
         {
-            <div class="alert alert-danger" role="alert">@error</div>
+            <MudAlert Severity="Severity.Error" Class="mb-3" role="alert">@error</MudAlert>
         }
 
-        <fieldset disabled="@_submitting">
-            <legend class="h5">Administrator</legend>
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">Administrator</MudText>
 
-            <div class="mb-3">
-                <label for="admin-username" class="form-label">Username</label>
-                <InputText id="admin-username" class="form-control" autocomplete="username"
-                           @bind-Value="_model.AdminUsername" />
-                <ValidationMessage For="() => _model.AdminUsername" />
-            </div>
+        <MudTextField @bind-Value="_model.AdminUsername" For="() => _model.AdminUsername" Label="Username" Variant="Variant.Outlined"
+                      Class="mb-3" Disabled="_submitting" AutoFocus="true" autocomplete="username" Immediate="true" />
+        <MudTextField @bind-Value="_model.AdminPassword" For="() => _model.AdminPassword" Label="Password" Variant="Variant.Outlined"
+                      InputType="InputType.Password" Class="mb-3" Disabled="_submitting" autocomplete="new-password" Immediate="true"
+                      HelperText="At least 6 characters, with upper- and lower-case letters, a digit and a symbol." />
+        <MudTextField @bind-Value="_model.ConfirmPassword" For="() => _model.ConfirmPassword" Label="Confirm password" Variant="Variant.Outlined"
+                      InputType="InputType.Password" Class="mb-4" Disabled="_submitting" autocomplete="new-password" Immediate="true" />
 
-            <div class="mb-3">
-                <label for="admin-password" class="form-label">Password</label>
-                <InputText id="admin-password" type="password" class="form-control" autocomplete="new-password"
-                           aria-describedby="admin-password-help" @bind-Value="_model.AdminPassword" />
-                <div id="admin-password-help" class="form-text">
-                    At least 6 characters, with upper- and lower-case letters, a digit and a symbol.
-                </div>
-                <ValidationMessage For="() => _model.AdminPassword" />
-            </div>
+        <MudPaper Outlined="true" Class="pa-4 mb-4">
+            <MudSwitch @bind-Value="_model.ConfigureOAuth" Color="Color.Primary" Disabled="_submitting" Label="Instapaper OAuth app (optional)" />
 
-            <div class="mb-4">
-                <label for="admin-password-confirm" class="form-label">Confirm password</label>
-                <InputText id="admin-password-confirm" type="password" class="form-control" autocomplete="new-password"
-                           @bind-Value="_model.ConfirmPassword" />
-                <ValidationMessage For="() => _model.ConfirmPassword" />
-            </div>
+            @if (!_model.ConfigureOAuth)
+            {
+                <MudText Typo="Typo.body2" Color="Color.Secondary">
+                    Lets users connect with a "Connect Instapaper" button. Without it they can still paste an access
+                    token from the Instapaper developer dashboard. You can configure this later under Admin.
+                </MudText>
+            }
+            else
+            {
+                <MudTextField @bind-Value="_model.InstapaperClientId" For="() => _model.InstapaperClientId" Label="Client ID" Variant="Variant.Outlined"
+                              Class="mt-3 mb-3" Disabled="_submitting" autocomplete="off" spellcheck="false" Immediate="true" />
+                <MudTextField @bind-Value="_model.InstapaperClientSecret" For="() => _model.InstapaperClientSecret" Label="Client secret" Variant="Variant.Outlined"
+                              InputType="InputType.Password" Class="mb-3" Disabled="_submitting" autocomplete="off" Immediate="true" />
+                <MudTextField @bind-Value="_model.PublicBaseUrl" For="() => _model.PublicBaseUrl" Label="Public base URL" Variant="Variant.Outlined"
+                              Class="mb-2" Disabled="_submitting" InputMode="InputMode.url" spellcheck="false" Immediate="true" />
 
-            <div class="card mb-4">
-                <div class="card-header">
-                    <div class="form-check form-switch mb-0">
-                        <InputCheckbox id="configure-oauth" class="form-check-input" @bind-Value="_model.ConfigureOAuth" />
-                        <label for="configure-oauth" class="form-check-label">Instapaper OAuth app <span class="text-muted">(optional)</span></label>
-                    </div>
-                </div>
-
-                @if (!_model.ConfigureOAuth)
+                @if (_model.RedirectUriPreview is { } redirectUri)
                 {
-                    <div class="card-body text-muted small">
-                        Lets users connect with a "Connect Instapaper" button. Without it they can still paste an access
-                        token from the Instapaper developer dashboard. You can configure this later under Admin.
-                    </div>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Register this redirect URI in the Instapaper developer dashboard:</MudText>
+                    <MudText Typo="Typo.body2"><code style="user-select: all">@redirectUri</code></MudText>
                 }
                 else
                 {
-                    <div class="card-body">
-                        <div class="mb-3">
-                            <label for="client-id" class="form-label">Client ID</label>
-                            <InputText id="client-id" class="form-control" autocomplete="off" spellcheck="false"
-                                       @bind-Value="_model.InstapaperClientId" />
-                            <ValidationMessage For="() => _model.InstapaperClientId" />
-                        </div>
-
-                        <div class="mb-3">
-                            <label for="client-secret" class="form-label">Client secret</label>
-                            <InputText id="client-secret" type="password" class="form-control" autocomplete="off"
-                                       @bind-Value="_model.InstapaperClientSecret" />
-                            <ValidationMessage For="() => _model.InstapaperClientSecret" />
-                        </div>
-
-                        <div class="mb-2">
-                            <label for="public-base-url" class="form-label">Public base URL</label>
-                            @* Plain input so the redirect URI preview updates while typing. *@
-                            <input id="public-base-url" class="form-control @_editContext.FieldCssClass(() => _model.PublicBaseUrl)"
-                                   inputmode="url" spellcheck="false" aria-describedby="redirect-uri-help"
-                                   value="@_model.PublicBaseUrl" @oninput="OnPublicBaseUrlInput" />
-                            <ValidationMessage For="() => _model.PublicBaseUrl" />
-                        </div>
-
-                        <div id="redirect-uri-help" class="form-text">
-                            @if (_model.RedirectUriPreview is { } redirectUri)
-                            {
-                                <span>Register this redirect URI in the Instapaper developer dashboard:</span>
-                                <code class="d-block mt-1 user-select-all">@redirectUri</code>
-                            }
-                            else
-                            {
-                                <span>The address users reach this app at, e.g. https://rss.example.com (no path).</span>
-                            }
-                        </div>
-                    </div>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">The address users reach this app at, e.g. https://rss.example.com (no path).</MudText>
                 }
-            </div>
+            }
+        </MudPaper>
 
-            <button type="submit" class="btn btn-primary">
-                @if (_submitting)
-                {
-                    <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
-                    <span>Setting up…</span>
-                }
-                else
-                {
-                    <span>Finish setup</span>
-                }
-            </button>
-        </fieldset>
+        <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Disabled="_submitting">
+            @if (_submitting)
+            {
+                <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+                <span>Setting up…</span>
+            }
+            else
+            {
+                <span>Finish setup</span>
+            }
+        </MudButton>
     </EditForm>
 }
 
@@ -157,12 +114,6 @@ else if (_model is not null && _editContext is not null)
         _serverErrors = new ValidationMessageStore(_editContext);
         // A server-side error for a field is cleared as soon as the user edits that field.
         _editContext.OnFieldChanged += (_, e) => _serverErrors.Clear(e.FieldIdentifier);
-    }
-
-    private void OnPublicBaseUrlInput(ChangeEventArgs e)
-    {
-        _model!.PublicBaseUrl = e.Value?.ToString();
-        _editContext!.NotifyFieldChanged(_editContext.Field(nameof(SetupModel.PublicBaseUrl)));
     }
 
     private async Task SubmitAsync()

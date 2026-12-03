@@ -1,5 +1,9 @@
 # 04 - UI & UX Specification (Blazor WASM)
 
+## 0. Component Library
+
+The client uses **MudBlazor** for all UI: `MudLayout`/`MudAppBar`/`MudDrawer` for the shell, `MudCard`, `MudButton`/`MudIconButton`, `MudTextField`/`MudSelect`/`MudNumericField` bound to the existing `EditContext` (validation and server errors still flow through `ValidationMessageStore`), `MudDialog` for the add/edit/delete dialogs, `MudTable`, `MudChip` for status badges and `ISnackbar` for toasts. Bootstrap is not used. Fonts are system fonts (no CDN), and icons are MudBlazor's inline SVG Material icons. Light/dark follows the system preference.
+
 ## 1. Route & Navigation Map
 
 | Route | Authorization | Purpose / Description |

@@ -11,80 +11,79 @@
 
 @if (_loadFailed)
 {
-    <div class="alert alert-danger" role="alert">
+    <MudAlert Severity="Severity.Error" role="alert">
         Could not load your feeds.
-        <button type="button" class="btn btn-link p-0 align-baseline" @onclick="LoadAsync">Retry</button>
-    </div>
+        <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Inherit" OnClick="LoadAsync">Retry</MudButton>
+    </MudAlert>
 }
 else if (_feeds is null)
 {
-    <p class="text-muted">Loading…</p>
+    <MudText Color="Color.Secondary">Loading…</MudText>
 }
 else if (_feeds.Count == 0)
 {
-    <h1 class="visually-hidden">Dashboard</h1>
-    <div class="d-flex flex-column align-items-center justify-content-center text-center" style="min-height: 50vh">
+    <MudText HtmlTag="h1" Class="mud-visually-hidden">Dashboard</MudText>
+    <div class="d-flex flex-column align-center justify-center text-center" style="min-height: 50vh">
         @if (CanAddFeeds)
         {
-            <p class="text-muted">You aren't following any feeds yet.</p>
-            <button type="button" class="btn btn-primary btn-lg" @onclick="() => _showAdd = true">Add your first feed</button>
+            <MudText Color="Color.Secondary" Class="mb-3">You aren't following any feeds yet.</MudText>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large" StartIcon="@Icons.Material.Filled.Add"
+                       OnClick="() => _showAdd = true">Add your first feed</MudButton>
         }
         else
         {
-            <p class="text-muted">Connect your Instapaper account to start adding feeds.</p>
-            <a href="settings" class="btn btn-primary">Open settings</a>
+            <MudText Color="Color.Secondary" Class="mb-3">Connect your Instapaper account to start adding feeds.</MudText>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Href="settings">Open settings</MudButton>
         }
     </div>
 }
 else
 {
-    <div class="d-flex justify-content-between align-items-center mb-4">
-        <h1 class="h3 mb-0">Dashboard</h1>
+    <div class="d-flex justify-space-between align-center mb-4">
+        <MudText Typo="Typo.h4" HtmlTag="h1">Dashboard</MudText>
         @if (CanAddFeeds)
         {
-            <button type="button" class="btn btn-primary" @onclick="() => _showAdd = true">Add feed</button>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                       OnClick="() => _showAdd = true">Add feed</MudButton>
         }
     </div>
-    <div class="row g-3">
+    <MudGrid Spacing="3">
         @foreach (var feed in _feeds)
         {
-            <div class="col-12 col-lg-6" @key="feed.Id">
-                <div class="card h-100 feed-card" @onclick="() => Open(feed.Id)">
-                    <div class="card-body">
-                        <div class="d-flex justify-content-between align-items-start gap-2">
-                            <div class="d-flex align-items-center gap-2 min-w-0">
+            <MudItem xs="12" lg="6" @key="feed.Id">
+                <MudCard Class="feed-card" Style="height: 100%" @onclick="() => Open(feed.Id)">
+                    <MudCardContent>
+                        <div class="d-flex justify-space-between align-start gap-2">
+                            <div class="d-flex align-center gap-2 min-w-0">
                                 <FeedFavicon FeedId="feed.Id" />
-                                <h2 class="h5 card-title mb-0"><a href="feeds/@feed.Id" class="feed-title-link" @onclick:stopPropagation>@feed.Title</a></h2>
+                                <MudText Typo="Typo.h6" HtmlTag="h2"><a href="feeds/@feed.Id" class="feed-title-link" @onclick:stopPropagation>@feed.Title</a></MudText>
                             </div>
-                            <div class="d-flex align-items-center gap-2" @onclick:stopPropagation>
-                                <span class="badge @BadgeClass(feed.HealthStatus)">@feed.HealthStatus</span>
+                            <div class="d-flex align-center gap-2" @onclick:stopPropagation>
+                                <MudChip T="string" Size="Size.Small" Color="@HealthColor(feed.HealthStatus)" Variant="Variant.Filled">@feed.HealthStatus</MudChip>
                                 <SyncButton State="feed.SyncState" Busy="_requested.Contains(feed.Id)" OnClick="() => RequestSyncAsync(feed.Id)" />
                             </div>
                         </div>
-                        <p class="text-muted small mb-2">@FeedUrlMask.Mask(feed.FeedUrl)</p>
-                        <p class="small mb-0">
+                        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-2">@FeedUrlMask.Mask(feed.FeedUrl)</MudText>
+                        <MudText Typo="Typo.body2">
                             @feed.PushedArticlesCount of @feed.TotalArticlesTracked articles synced
                             <br />Last poll: @if (feed.LastPolledUtc is { } polled) { <RelativeTimeText Utc="polled" /> } else { <text>not yet</text> }
                             <br />Next poll:
                             @if (feed.SyncState == FeedSyncState.Syncing) { <text>syncing now</text> }
                             else if (feed.SyncState == FeedSyncState.Scheduled) { <text>in a few seconds</text> }
                             else { <RelativeTimeText Utc="feed.NextPollUtc" /> }
-                        </p>
+                        </MudText>
                         @if (feed.LastErrorMessage is { } error)
                         {
-                            <p class="small text-danger mt-2 mb-0">@error</p>
+                            <MudText Typo="Typo.body2" Color="Color.Error" Class="mt-2">@error</MudText>
                         }
-                    </div>
-                </div>
-            </div>
+                    </MudCardContent>
+                </MudCard>
+            </MudItem>
         }
-    </div>
+    </MudGrid>
 }
 
-@if (_showAdd)
-{
-    <AddFeedModal OnClose="() => _showAdd = false" OnAdded="OnFeedAdded" />
-}
+<AddFeedModal Visible="_showAdd" OnClose="() => _showAdd = false" OnAdded="OnFeedAdded" />
 
 @code {
     private List<FeedSummaryDto>? _feeds;
@@ -227,10 +226,10 @@ else
         StartRefreshing();
     }
 
-    private static string BadgeClass(string status) => status switch
+    private static Color HealthColor(string status) => status switch
     {
-        "Healthy" => "text-bg-success",
-        "Warning" => "text-bg-warning",
-        _ => "text-bg-danger",
+        "Healthy" => Color.Success,
+        "Warning" => Color.Warning,
+        _ => Color.Error,
     };
 }

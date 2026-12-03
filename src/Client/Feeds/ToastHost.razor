@@ -1,22 +1,27 @@
 @implements IDisposable
 @inject ToastService Toasts
-
-@if (Toasts.Message is { } message)
-{
-    <div class="toast-container position-fixed bottom-0 end-0 p-3">
-        <div class="toast show align-items-center text-bg-success border-0" role="status" aria-live="polite" aria-atomic="true">
-            <div class="d-flex">
-                <div class="toast-body">@message</div>
-                <button type="button" class="btn-close btn-close-white me-2 m-auto" aria-label="Close" @onclick="Toasts.Hide"></button>
-            </div>
-        </div>
-    </div>
-}
+@inject ISnackbar Snackbar
 
 @code {
-    protected override void OnInitialized() => Toasts.Changed += OnChanged;
+    protected override void OnInitialized()
+    {
+        Toasts.Changed += OnChanged;
+        // A toast raised just before navigating here (e.g. after deleting a feed) is still pending.
+        Show();
+    }
 
-    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+    private void OnChanged() => _ = InvokeAsync(Show);
+
+    private void Show()
+    {
+        if (Toasts.Message is { } message)
+        {
+            Snackbar.Add(message, Severity.Success, options =>
+            {
+                options.VisibleStateDuration = (int)ToastService.Duration.TotalMilliseconds;
+            });
+        }
+    }
 
     public void Dispose() => Toasts.Changed -= OnChanged;
 }

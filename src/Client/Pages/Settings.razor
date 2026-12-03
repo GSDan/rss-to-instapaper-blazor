@@ -7,38 +7,38 @@
 
 <PageTitle>Settings - RSS to Instapaper</PageTitle>
 
-<h1 class="h3 mb-4">Settings</h1>
+<MudText Typo="Typo.h4" HtmlTag="h1" Class="mb-4">Settings</MudText>
 
-<section class="card mb-4" style="max-width: 32rem" aria-labelledby="instapaper-heading">
-    <div class="card-body">
-        <h2 id="instapaper-heading" class="h5 card-title">Instapaper connection</h2>
+<MudCard Class="mb-4" Style="max-width: 32rem" aria-labelledby="instapaper-heading">
+    <MudCardContent>
+        <MudText Typo="Typo.h6" HtmlTag="h2" id="instapaper-heading" Class="mb-2">Instapaper connection</MudText>
 
         @if (_callbackMessage is not null)
         {
-            <div class="alert @(Outcome == "connected" ? "alert-success" : "alert-danger")" role="status">@_callbackMessage</div>
+            <MudAlert Severity="@(Outcome == "connected" ? Severity.Success : Severity.Error)" Class="mb-3" role="status">@_callbackMessage</MudAlert>
         }
         @foreach (var error in _connectionErrors)
         {
-            <div class="alert alert-danger" role="alert">@error</div>
+            <MudAlert Severity="Severity.Error" Class="mb-3" role="alert">@error</MudAlert>
         }
 
         @if (Me is null)
         {
-            <p class="text-muted">Loading…</p>
+            <MudText Color="Color.Secondary">Loading…</MudText>
         }
         else if (Me.HasInstapaperCredentials)
         {
             @if (Me.InstapaperBlockedReason is not null)
             {
-                <div class="alert alert-danger" role="alert">
+                <MudAlert Severity="Severity.Error" Class="mb-3" role="alert">
                     <strong>Pushes are paused.</strong> Instapaper reported: @Me.InstapaperBlockedReason
-                    <p class="mb-0 mt-2 small">
+                    <MudText Typo="Typo.caption" Class="d-block mt-2">
                         For HTTP 401/403, reconnect or paste a new token below. For HTTP 402 (quota), press
                         <em>Resume</em> once your Instapaper limit has reset.
-                    </p>
-                </div>
+                    </MudText>
+                </MudAlert>
             }
-            <p>
+            <MudText Class="mb-3">
                 @if (Me.InstapaperUsername is { } name)
                 {
                     <span>Connected as <strong>@name</strong>.</span>
@@ -49,15 +49,15 @@
                 }
                 @if (Me.InstapaperConnectedUtc is { } connected)
                 {
-                    <span class="text-muted small d-block">Since @connected.ToLocalTime().ToString("d", System.Globalization.CultureInfo.CurrentCulture)</span>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">Since @connected.ToLocalTime().ToString("d", System.Globalization.CultureInfo.CurrentCulture)</MudText>
                 }
-            </p>
+            </MudText>
             <div class="d-flex gap-2">
                 @if (Me.InstapaperBlockedReason is not null)
                 {
-                    <button type="button" class="btn btn-primary" @onclick="ResumeAsync" disabled="@_busy">Resume</button>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ResumeAsync" Disabled="_busy">Resume</MudButton>
                 }
-                <button type="button" class="btn btn-outline-danger" @onclick="DisconnectAsync" disabled="@_busy">Disconnect</button>
+                <MudButton Variant="Variant.Outlined" Color="Color.Error" OnClick="DisconnectAsync" Disabled="_busy">Disconnect</MudButton>
             </div>
         }
         else
@@ -65,75 +65,51 @@
             @if (Me.InstapaperOAuthAvailable)
             {
                 @* Full-page navigation: the server redirects on to Instapaper. *@
-                <a class="btn btn-primary" href="api/instapaper/connect">Connect Instapaper</a>
-                <p class="text-muted small mt-2">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Href="api/instapaper/connect">Connect Instapaper</MudButton>
+                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-2">
                     Only works for accounts allowed by this Instapaper app (Owner Only apps: the app owner only).
-                </p>
-                <hr />
+                </MudText>
+                <MudDivider Class="my-3" />
             }
 
             <EditForm EditContext="_tokenContext" OnValidSubmit="SaveTokenAsync">
                 <DataAnnotationsValidator />
-                <fieldset disabled="@_busy">
-                    <div class="mb-2">
-                        <label for="access-token" class="form-label">Paste an access token</label>
-                        <InputText id="access-token" type="password" class="form-control" autocomplete="off"
-                                   @bind-Value="_tokenModel.AccessToken" />
-                        <ValidationMessage For="() => _tokenModel.AccessToken" />
-                        <div class="form-text">
-                            In the Instapaper developer dashboard open Applications, pick your app, then choose
-                            <em>Generate access token</em>.
-                        </div>
-                    </div>
-                    <button type="submit" class="btn btn-primary">@(_busy ? "Saving…" : "Save token")</button>
-                </fieldset>
+                <MudTextField @bind-Value="_tokenModel.AccessToken" For="() => _tokenModel.AccessToken" Label="Paste an access token"
+                              Variant="Variant.Outlined" InputType="InputType.Password" autocomplete="off" Disabled="_busy" Class="mb-3"
+                              HelperText="In the Instapaper developer dashboard open Applications, pick your app, then choose Generate access token." />
+                <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy">@(_busy ? "Saving…" : "Save token")</MudButton>
             </EditForm>
         }
-    </div>
-</section>
+    </MudCardContent>
+</MudCard>
 
-
-<section class="card" style="max-width: 32rem" aria-labelledby="change-password-heading">
-    <div class="card-body">
-        <h2 id="change-password-heading" class="h5 card-title">Change password</h2>
-        <p class="text-muted small">Your other signed-in devices will be signed out within a few minutes.</p>
+<MudCard Style="max-width: 32rem" aria-labelledby="change-password-heading">
+    <MudCardContent>
+        <MudText Typo="Typo.h6" HtmlTag="h2" id="change-password-heading">Change password</MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">Your other signed-in devices will be signed out within a few minutes.</MudText>
 
         <EditForm EditContext="_editContext" OnValidSubmit="SubmitAsync">
             <DataAnnotationsValidator />
 
             @if (_saved)
             {
-                <div class="alert alert-success" role="status">Password changed.</div>
+                <MudAlert Severity="Severity.Success" Class="mb-3" role="status">Password changed.</MudAlert>
             }
             @foreach (var error in _generalErrors)
             {
-                <div class="alert alert-danger" role="alert">@error</div>
+                <MudAlert Severity="Severity.Error" Class="mb-3" role="alert">@error</MudAlert>
             }
 
-            <fieldset disabled="@_submitting">
-                <div class="mb-3">
-                    <label for="current-password" class="form-label">Current password</label>
-                    <InputText id="current-password" type="password" class="form-control" autocomplete="current-password"
-                               @bind-Value="_model.CurrentPassword" />
-                    <ValidationMessage For="() => _model.CurrentPassword" />
-                </div>
-                <div class="mb-3">
-                    <label for="new-password" class="form-label">New password</label>
-                    <InputText id="new-password" type="password" class="form-control" autocomplete="new-password"
-                               @bind-Value="_model.NewPassword" />
-                    <ValidationMessage For="() => _model.NewPassword" />
-                </div>
-                <div class="mb-3">
-                    <label for="confirm-password" class="form-label">Confirm new password</label>
-                    <InputText id="confirm-password" type="password" class="form-control" autocomplete="new-password"
-                               @bind-Value="_model.ConfirmPassword" />
-                    <ValidationMessage For="() => _model.ConfirmPassword" />
-                </div>
-                <button type="submit" class="btn btn-primary">@(_submitting ? "Saving…" : "Change password")</button>
-            </fieldset>
+            <MudTextField @bind-Value="_model.CurrentPassword" For="() => _model.CurrentPassword" Label="Current password" Variant="Variant.Outlined"
+                          InputType="InputType.Password" autocomplete="current-password" Disabled="_submitting" Class="mb-3" />
+            <MudTextField @bind-Value="_model.NewPassword" For="() => _model.NewPassword" Label="New password" Variant="Variant.Outlined"
+                          InputType="InputType.Password" autocomplete="new-password" Disabled="_submitting" Class="mb-3" />
+            <MudTextField @bind-Value="_model.ConfirmPassword" For="() => _model.ConfirmPassword" Label="Confirm new password" Variant="Variant.Outlined"
+                          InputType="InputType.Password" autocomplete="new-password" Disabled="_submitting" Class="mb-3" />
+            <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Disabled="_submitting">@(_submitting ? "Saving…" : "Change password")</MudButton>
         </EditForm>
-    </div>
-</section>
+    </MudCardContent>
+</MudCard>
 
 @code {
     // Set by the OAuth callback redirect: /settings?instapaper=connected | error&reason=…
