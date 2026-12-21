@@ -446,6 +446,7 @@ public static class FeedEndpoints
         Id = f.Id,
         Title = f.Title,
         FeedUrl = f.FeedUrl,
+        ImageUrl = f.ImageUrl,
         PollIntervalMinutes = f.PollIntervalMinutes,
         PreferFeedContent = f.PreferFeedContent,
         FallbackToUrlIfContentMissing = f.FallbackToUrlIfContentMissing,

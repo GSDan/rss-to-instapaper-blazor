@@ -58,6 +58,7 @@ public sealed record FeedSummaryDto
     public Guid Id { get; init; }
     public string Title { get; init; } = string.Empty;
     public string FeedUrl { get; init; } = string.Empty;
+    public string? ImageUrl { get; init; }
     public int PollIntervalMinutes { get; init; }
     public bool PreferFeedContent { get; init; }
     public bool FallbackToUrlIfContentMissing { get; init; }

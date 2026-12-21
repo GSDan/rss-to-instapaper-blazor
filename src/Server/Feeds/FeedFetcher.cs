@@ -321,6 +321,45 @@ public sealed partial class FeedFetcher(HttpClient http) : IFeedFetcher
         return null;
     }
 
+    /// <summary>
+    /// Extracts the display name from RFC 2822 RSS author formats such as
+    /// <c>evan@pcgamer.com (Evan Lahti)</c> or <c>Evan Lahti &lt;evan@pcgamer.com&gt;</c>.
+    /// </summary>
+    internal static string? NormalizeAuthor(string? raw)
+    {
+        var trimmed = raw?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            return null;
+        }
+
+        if (EmailWithParenNameRegex().Match(trimmed) is { Success: true } paren)
+        {
+            var name = paren.Groups["name"].Value.Trim();
+            if (name.Length > 0)
+            {
+                return name;
+            }
+        }
+
+        if (NameWithAngleEmailRegex().Match(trimmed) is { Success: true } angle)
+        {
+            var name = angle.Groups["name"].Value.Trim();
+            if (name.Length > 0)
+            {
+                return name;
+            }
+        }
+
+        return trimmed;
+    }
+
+    [GeneratedRegex(@"^\S+@\S+\s*\((?<name>[^()]+)\)$")]
+    private static partial Regex EmailWithParenNameRegex();
+
+    [GeneratedRegex("""^(?:"(?<name>[^"]+)"|(?<name>[^<]+?))\s*<\S+@\S+>$""")]
+    private static partial Regex NameWithAngleEmailRegex();
+
     [GeneratedRegex(@"<img\b[^>]*>", RegexOptions.IgnoreCase)]
     private static partial Regex ImgTagRegex();
 
@@ -334,10 +373,10 @@ public sealed partial class FeedFetcher(HttpClient http) : IFeedFetcher
 
         void Add(string? raw)
         {
-            var trimmed = raw?.Trim();
-            if (!string.IsNullOrEmpty(trimmed) && seen.Add(trimmed))
+            var normalized = NormalizeAuthor(raw);
+            if (!string.IsNullOrEmpty(normalized) && seen.Add(normalized))
             {
-                authors.Add(trimmed);
+                authors.Add(normalized);
             }
         }
 

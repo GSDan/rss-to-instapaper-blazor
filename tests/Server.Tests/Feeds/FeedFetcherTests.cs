@@ -129,6 +129,35 @@ public sealed class FeedFetcherItemTests
     }
 
     [Fact]
+    public void Parse_Rss_ExtractsDisplayNameFromEmailAuthors_AndDeduplicatesWithDcCreator()
+    {
+        var feed = FeedFetcher.Parse(System.Text.Encoding.UTF8.GetBytes("""
+            <rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>PCGamer latest</title>
+              <item>
+                <title>Article 1</title>
+                <author>evan@pcgamer.com (Evan Lahti)</author>
+                <dc:creator>Evan Lahti</dc:creator>
+              </item>
+              <item>
+                <title>Article 2</title>
+                <author>ted.litchfield@futurenet.com (Ted Litchfield)</author>
+                <author>"Jody Macgregor" &lt;jody@pcgamer.com&gt;</author>
+                <author>Rick Lane &lt;rick@pcgamer.com&gt;</author>
+              </item>
+              <item>
+                <title>Article 3</title>
+                <author>Patrick Klepek (Senior Reporter)</author>
+                <author>editor@example.com</author>
+              </item>
+            </channel></rss>
+            """));
+
+        feed.Items[0].Authors.Should().Be("Evan Lahti");
+        feed.Items[1].Authors.Should().Be("Ted Litchfield, Jody Macgregor, Rick Lane");
+        feed.Items[2].Authors.Should().Be("Patrick Klepek (Senior Reporter), editor@example.com");
+    }
+
+    [Fact]
     public void Parse_Atom_ReadsMultipleAuthorNames()
     {
         var feed = FeedFetcher.Parse(System.Text.Encoding.UTF8.GetBytes("""

@@ -46,22 +46,6 @@ h1:focus {
     object-fit: contain;
 }
 
-/* Dashboard card second row: URL on the left, status pill and sync action on the right. */
-.feed-card-meta-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-}
-
-.feed-card-url {
-    min-width: 0;
-    flex: 1 1 8rem;
-    overflow-wrap: anywhere;
-    word-break: break-word;
-}
-
 /* Feed detail header: mobile stacks centred favicon, full-width title, then status + actions row. */
 .feed-detail-header {
     display: flex;
@@ -80,6 +64,7 @@ h1:focus {
 .feed-detail-title {
     width: 100%;
     min-width: 0;
+    text-align: center;
     overflow-wrap: anywhere;
     word-break: break-word;
 }
@@ -109,7 +94,7 @@ h1:focus {
     text-align: end;
 }
 
-/* Feed detail article cards: single-column stack of rounded 3-column cards. */
+/* Feed detail article cards: 3 stacked rows on mobile (< 600px), 3 horizontal columns on sm+. */
 .article-card-list {
     display: flex;
     flex-direction: column;
@@ -118,19 +103,17 @@ h1:focus {
 
 .mud-card.article-card {
     display: flex;
-    flex-direction: row;
-    align-items: stretch;
+    flex-direction: column;
     border-radius: 12px;
     overflow: hidden;
-    min-height: 88px;
 }
 
 .article-card-media {
     flex: 0 0 auto;
-    align-self: stretch;
-    width: 92px;
-    max-width: 92px;
-    max-height: 144px;
+    width: 100%;
+    max-width: 100%;
+    height: 160px;
+    max-height: 160px;
     overflow: hidden;
 }
 
@@ -138,22 +121,23 @@ h1:focus {
     width: 100%;
     height: 100%;
     object-fit: cover;
+    object-position: center;
     display: block;
 }
 
 .article-card-body {
-    flex: 1 1 0;
+    flex: 0 0 auto;
     min-width: 0;
     display: flex;
     flex-direction: column;
     justify-content: center;
     gap: 0.35rem;
-    padding: 0.75rem 0.5rem 0.75rem 0.875rem;
+    padding: 0.875rem 1rem 0.5rem 1rem;
 }
 
 .article-card-title {
     font-weight: 700;
-    font-size: 1.05rem;
+    font-size: 1.1rem;
     line-height: 1.3;
     overflow-wrap: anywhere;
     word-break: break-word;
@@ -172,19 +156,11 @@ h1:focus {
 .article-card-status {
     flex: 0 0 auto;
     display: flex;
-    flex-direction: column;
+    flex-direction: row;
     align-items: center;
     justify-content: center;
-    gap: 0.5rem;
-    padding: 0.75rem 0.75rem 0.75rem 0.25rem;
-}
-
-@media (max-width: 379.95px) {
-    .article-card-media {
-        width: 76px;
-        max-width: 76px;
-        max-height: 132px;
-    }
+    gap: 0.75rem;
+    padding: 0.25rem 1rem 0.875rem 1rem;
 }
 
 .dialog-scroll-content {
@@ -217,6 +193,7 @@ h1:focus {
     .feed-detail-title {
         width: auto;
         flex: 1 1 auto;
+        text-align: start;
     }
 
     .feed-detail-controls {
@@ -244,16 +221,21 @@ h1:focus {
     }
 
     .mud-card.article-card {
+        flex-direction: row;
+        align-items: stretch;
         min-height: 108px;
     }
 
     .article-card-media {
+        align-self: stretch;
         width: 144px;
         max-width: 144px;
+        height: auto;
         max-height: 164px;
     }
 
     .article-card-body {
+        flex: 1 1 0;
         padding: 1rem 0.75rem 1rem 1.25rem;
     }
 
@@ -262,6 +244,8 @@ h1:focus {
     }
 
     .article-card-status {
+        flex-direction: column;
+        gap: 0.5rem;
         padding: 1rem 1rem 1rem 0.5rem;
     }
 }
@@ -271,6 +255,11 @@ h1:focus {
         width: 184px;
         max-width: 184px;
         max-height: 184px;
+    }
+
+    .feed-card .article-card-media {
+        width: 136px;
+        max-width: 136px;
     }
 }
 

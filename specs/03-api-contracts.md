@@ -264,6 +264,7 @@ Returns only the caller's feeds.
     "id": "7cb77c08-e818-40ff-9076-78c6670868f7",
     "title": "Private Security Research Feed",
     "feedUrl": "https://private-feed.example.com/rss?token=abc",
+    "imageUrl": "https://private-feed.example.com/logo.png",
     "pollIntervalMinutes": 120,
     "preferFeedContent": true,
     "fallbackToUrlIfContentMissing": true,
