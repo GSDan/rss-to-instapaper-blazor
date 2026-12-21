@@ -164,13 +164,16 @@ public sealed class FeedEndpointsTests : IAsyncLifetime, IDisposable
             Title = "A",
             Authors = "Patrick Klepek, Rob Zacny",
             ImageUrl = "https://blog.example.com/a.jpg",
+            Categories = ["Feature", "Subscriber Only", "Letter Series"],
             PublishedUtc = DateTime.UtcNow.AddDays(-1),
         };
         _factory.FeedFetcher.FetchAsync(default!, default).ReturnsForAnyArgs(new ParsedFeed("Feed", [item]));
         var feed = await CreateFeedAsync(_client);
         var initialPage = (await _client.GetFromJsonAsync<FeedArticlePage>($"/api/feeds/{feed.Id}/articles"))!;
         initialPage.Items.Should().ContainSingle().Which.Should().Match<FeedArticleDto>(a =>
-            a.Authors == "Patrick Klepek, Rob Zacny" && a.ImageUrl == "https://blog.example.com/a.jpg");
+            a.Authors == "Patrick Klepek, Rob Zacny"
+            && a.ImageUrl == "https://blog.example.com/a.jpg"
+            && a.Categories.SequenceEqual(new[] { "Feature", "Subscriber Only", "Letter Series" }));
         await _client.DeleteAsync($"/api/feeds/{feed.Id}");
         _factory.FeedFetcher.FetchAsync(default!, default).ReturnsForAnyArgs(new ParsedFeed("Feed",
             [item, new FeedItemInfo { Id = "b", Link = "https://blog.example.com/b", Title = "B", PublishedUtc = DateTime.UtcNow }]));

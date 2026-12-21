@@ -8,9 +8,10 @@ namespace RssToInstapaper.Server.Tests.Ingestion;
 
 public sealed class FeedPollerTests : IngestionTestBase
 {
-    private static FeedItemInfo Item(string id, int daysAgo, string? content = null, string? authors = null, string? imageUrl = null) => new()
+    private static FeedItemInfo Item(string id, int daysAgo, string? content = null, string? authors = null, string? imageUrl = null, IReadOnlyList<string>? categories = null) => new()
     {
         Id = id, Link = $"https://blog.example.com/{id}", Title = $"Post {id}", Authors = authors, ImageUrl = imageUrl,
+        Categories = categories ?? [],
         Summary = "<p>Hello &amp; <b>welcome</b></p>", ContentHtml = content, PublishedUtc = Start.AddDays(-daysAgo),
     };
 
@@ -24,8 +25,8 @@ public sealed class FeedPollerTests : IngestionTestBase
     public async Task FirstPoll_SkipsItemsOlderThanTheBackfillCutoff_AndQueuesTheRest()
     {
         FeedReturns("https://blog.example.com/feed-logo.png",
-            Item("new", 2, "<p>full</p>", "Patrick Klepek, Rob Zacny", "https://blog.example.com/new.jpg"),
-            Item("old", 90, "<p>old body</p>", imageUrl: "https://blog.example.com/old.jpg"));
+            Item("new", 2, "<p>full</p>", "Patrick Klepek, Rob Zacny", "https://blog.example.com/new.jpg", ["Feature", "Subscriber Only", "Letter Series"]),
+            Item("old", 90, "<p>old body</p>", imageUrl: "https://blog.example.com/old.jpg", categories: ["Archive"]));
 
         await PollAsync();
 
@@ -36,11 +37,13 @@ public sealed class FeedPollerTests : IngestionTestBase
         fresh.Status.Should().Be(SyncStatus.Pending);
         fresh.Authors.Should().Be("Patrick Klepek, Rob Zacny");
         fresh.ImageUrl.Should().Be("https://blog.example.com/new.jpg");
+        fresh.Categories.Should().Equal("Feature", "Subscriber Only", "Letter Series");
         fresh.ContentHtml.Should().Be("<p>full</p>");
         fresh.Summary.Should().Be("Hello & welcome", "tags are stripped and entities decoded");
         var old = articles.Single(a => a.Title == "Post old");
         old.Status.Should().Be(SyncStatus.SkippedBacklog);
         old.ImageUrl.Should().Be("https://blog.example.com/old.jpg");
+        old.Categories.Should().Equal("Archive");
         old.ContentHtml.Should().BeNull();
     }
 

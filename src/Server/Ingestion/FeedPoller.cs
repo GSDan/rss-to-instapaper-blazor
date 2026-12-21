@@ -63,6 +63,7 @@ public sealed partial class FeedPoller(AppDbContext db, IFeedFetcher fetcher, Ti
                 Title = item.Title,
                 Authors = item.Authors,
                 ImageUrl = item.ImageUrl,
+                Categories = [.. item.Categories],
                 Summary = ToPlainText(item.Summary, MaxSummaryLength),
                 ContentHtml = skip ? null : item.ContentHtml, // backlog items are never pushed, so don't keep their bodies
                 PublishedUtc = published,

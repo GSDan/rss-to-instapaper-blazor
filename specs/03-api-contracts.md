@@ -322,6 +322,7 @@ Soft-deletes the feed: `DeletedUtc` is set, so it is no longer polled, listed or
       "title": "Zero-Day Vulnerability Report",
       "authors": "Patrick Klepek, Rob Zacny",
       "imageUrl": "https://private-feed.example.com/images/zero-day.jpg",
+      "categories": ["Feature", "Subscriber Only"],
       "articleUrl": "https://private-feed.example.com/posts/zero-day",
       "publishedUtc": "2026-11-10T08:00:00Z",
       "status": "Failed",

@@ -81,6 +81,7 @@ public sealed record FeedArticleDto
     public string Title { get; init; } = string.Empty;
     public string? Authors { get; init; }
     public string? ImageUrl { get; init; }
+    public IReadOnlyList<string> Categories { get; init; } = [];
     public string ArticleUrl { get; init; } = string.Empty;
     public DateTime PublishedUtc { get; init; }
 

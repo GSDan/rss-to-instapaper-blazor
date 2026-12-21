@@ -15,7 +15,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261221105505_AddFeedAndArticleImageUrls";
+    public override string LastMigrationId => "20261221114013_AddFeedArticleCategories";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -278,6 +278,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.Property<string>("Authors")
+                    .HasColumnType("TEXT");
+
+                b.PrimitiveCollection<string>("Categories")
+                    .IsRequired()
                     .HasColumnType("TEXT");
 
                 b.Property<string>("ContentHtml")

@@ -209,7 +209,20 @@ public sealed class ArticlePusherTests : IngestionTestBase
         await PushAsync();
 
         await Bookmarks.Received(1).AddAsync(Token,
-            Arg.Is<BookmarkRequest>(r => r.Image == null),
+            Arg.Is<BookmarkRequest>(r => r.Image == null && r.Tags == null),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Push_SendsAllArticleCategoriesAsTags()
+    {
+        AddArticle(a => a.Categories = ["Feature", "Subscriber Only", "Letter Series"]);
+
+        await PushAsync();
+
+        await Bookmarks.Received(1).AddAsync(Token,
+            Arg.Is<BookmarkRequest>(r => r.Tags != null
+                && r.Tags.Select(t => t.Name).SequenceEqual(new[] { "Feature", "Subscriber Only", "Letter Series" })),
             Arg.Any<CancellationToken>());
     }
 

@@ -101,6 +101,15 @@ else
                             }
                             <RelativeTimeText Utc="article.PublishedUtc" />
                         </MudText>
+                        @if (article.Categories.Count > 0)
+                        {
+                            <div class="article-card-tags">
+                                @foreach (var category in article.Categories.Take(2))
+                                {
+                                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="article-category-chip">@category</MudChip>
+                                }
+                            </div>
+                        }
                         @if (article.Status == "Pending" && article.RetryCount > 0 && article.NextRetryUtc is { } next)
                         {
                             <MudText Typo="Typo.caption" Color="Color.Secondary">Next try <RelativeTimeText Utc="next" /></MudText>

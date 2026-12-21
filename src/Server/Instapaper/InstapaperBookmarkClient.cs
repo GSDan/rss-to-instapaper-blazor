@@ -28,6 +28,9 @@ public sealed class InstapaperApiException(
     public TimeSpan? RetryAfter { get; } = retryAfter;
 }
 
+/// <summary>A tag entry on <see cref="BookmarkRequest.Tags"/> (<c>{"name": "Recipes"}</c>).</summary>
+public sealed record BookmarkTag([property: JsonPropertyName("name")] string Name);
+
 /// <summary>Payload of <c>POST /api/2/bookmarks</c> (specs/01-architecture-srs.md §3). Null members are omitted.</summary>
 public sealed record BookmarkRequest
 {
@@ -35,6 +38,7 @@ public sealed record BookmarkRequest
     [JsonPropertyName("title")] public string? Title { get; init; }
     [JsonPropertyName("author")] public string? Author { get; init; }
     [JsonPropertyName("image")] public string? Image { get; init; }
+    [JsonPropertyName("tags")] public IReadOnlyList<BookmarkTag>? Tags { get; init; }
     [JsonPropertyName("description")] public string? Description { get; init; }
     [JsonPropertyName("content")] public string? Content { get; init; }
     [JsonPropertyName("private_source")] public string? PrivateSource { get; init; }

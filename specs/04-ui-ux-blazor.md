@@ -121,11 +121,12 @@ The client uses **MudBlazor** for all UI: `MudLayout`/`MudAppBar`/`MudDrawer` fo
 
 ### Feed Article Drill-Down (`/feeds/{id}`)
 - Displays a single-column list of rounded article cards (`border-radius: 12px`, spaced vertically) discovered for the feed. Each card adapts between **three horizontal columns on `sm+` displays** and **three stacked rows on mobile (`xs`, `< 600 px`)**:
-  1. **Image (far left on `sm+`; full-width top row on `xs`):** When the article has an image URL, displays the image flush with the card edges (no padding around it so the card's corner radius cuts cleanly into the image), centred and cropped via `object-fit: cover; object-position: center`. Bounded by responsive maximum dimensions (`100%` width × `160 px` height on `xs`, `144 px` × `164 px` on `sm`, `184 px` × `184 px` on `md+`). Omitted cleanly when the article has no image (or if it fails to load).
+  1. **Image (far left on `sm+`; full-width top row on `xs`):** When the article has an image URL, displays the image flush with the card edges (no padding around it so the card's corner radius cuts cleanly into the image), centred and cropped via `object-fit: cover; object-position: center`. Bounded by responsive maximum dimensions (`100%` width × `160 px` height on `xs`, `144 px` × `164 px` on `sm`, `184 px` × `220 px` on `md+`, with taller `min-height: 144 px` cards on large displays). Omitted cleanly when the article has no image (or if it fails to load).
   2. **Content (middle column taking majority of the card on `sm+`; second row on `xs`):**
-     - Top row: Article title in a large bold font (linking to the article URL when present).
+     - First row: Article title in a large bold font (linking to the article URL when present).
      - Second row: Comma-separated article authors (if provided in the RSS/Atom feed), followed by the relative publish date (`RelativeTimeText`).
-     - Inline retry schedule (`Next try …`) and error messages for retrying/failed articles appear directly beneath the second row so they are readable without hover.
+     - Third row (when present): Up to the first two article categories displayed as outlined pills.
+     - Inline retry schedule (`Next try …`) and error messages for retrying/failed articles appear directly beneath so they are readable without hover.
   3. **Status & sync (far-right vertical stack on `sm+`; centred horizontal bottom row on `xs`):**
      - Status badge (`Pushed`, `Pending`, `Retrying (x/3)`, `Failed`, `Skipped`)
      - Touch-sized light-blue `sync` icon button ("Sync this article now") alongside/beneath the status pill for every article not already `Pushed`.

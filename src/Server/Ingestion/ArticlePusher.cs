@@ -260,6 +260,7 @@ public sealed class ArticlePusher(
         Title = article.Title.Length > 0 ? article.Title : null,
         Author = FormatAuthor(article.Authors, feed.Title),
         Image = imageUrl,
+        Tags = article.Categories.Count > 0 ? article.Categories.Select(c => new BookmarkTag(c)).ToList() : null,
         Description = article.Summary,
         Content = withContent ? article.ContentHtml : null,
         PrivateSource = withContent && article.ArticleUrl.Length == 0 ? feed.Title : null,

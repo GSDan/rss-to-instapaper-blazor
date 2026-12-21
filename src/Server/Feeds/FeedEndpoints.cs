@@ -291,6 +291,7 @@ public static class FeedEndpoints
         Title = a.Title,
         Authors = a.Authors,
         ImageUrl = a.ImageUrl,
+        Categories = a.Categories,
         ArticleUrl = a.ArticleUrl,
         PublishedUtc = a.PublishedUtc,
         Status = a.Status.ToString(),

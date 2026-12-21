@@ -248,4 +248,32 @@ public sealed class FeedFetcherItemTests
         feed.ImageUrl.Should().Be("https://atom.example.com/logo.png");
         feed.Items.Single().ImageUrl.Should().Be("https://atom.example.com/pic.jpg");
     }
+
+    [Fact]
+    public void Parse_RssAndAtom_ExtractTrimmedDeduplicatedCategories()
+    {
+        var rss = FeedFetcher.Parse(System.Text.Encoding.UTF8.GetBytes("""
+            <rss version="2.0"><channel><title>Remap</title>
+              <item>
+                <title>Memory-Holed</title>
+                <category>Feature</category>
+                <category> Subscriber Only </category>
+                <category>feature</category>
+                <category>   </category>
+                <category>Letter Series</category>
+              </item>
+            </channel></rss>
+            """));
+        var atom = FeedFetcher.Parse(System.Text.Encoding.UTF8.GetBytes("""
+            <feed xmlns="http://www.w3.org/2005/Atom"><title>Food</title><updated>2026-11-02T10:00:00Z</updated>
+              <entry><title>Soup</title><id>urn:1</id><updated>2026-11-02T10:00:00Z</updated>
+                <category term="recipes" label="Recipes" />
+                <category term="Dinner" />
+              </entry>
+            </feed>
+            """));
+
+        rss.Items.Single().Categories.Should().Equal("Feature", "Subscriber Only", "Letter Series");
+        atom.Items.Single().Categories.Should().Equal("Recipes", "Dinner");
+    }
 }

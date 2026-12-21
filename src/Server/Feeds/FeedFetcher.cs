@@ -15,6 +15,7 @@ public sealed record FeedItemInfo
     public string Title { get; init; } = string.Empty;
     public string? Authors { get; init; }
     public string? ImageUrl { get; init; }
+    public IReadOnlyList<string> Categories { get; init; } = [];
     public string? Summary { get; init; }
     public string? ContentHtml { get; init; }
 
@@ -147,6 +148,7 @@ public sealed partial class FeedFetcher(HttpClient http) : IFeedFetcher
             Title = item.Title?.Text?.Trim() ?? string.Empty,
             Authors = ExtractAuthors(item),
             ImageUrl = ExtractItemImage(item, link, feedOrigin, contentHtml, summary),
+            Categories = ExtractCategories(item),
             Summary = summary,
             ContentHtml = contentHtml,
         };
@@ -365,6 +367,24 @@ public sealed partial class FeedFetcher(HttpClient http) : IFeedFetcher
 
     [GeneratedRegex("""\bsrc\s*=\s*(?:"(?<v>[^"]*)"|'(?<v>[^']*)'|(?<v>[^\s"'=<>`]+))""", RegexOptions.IgnoreCase)]
     private static partial Regex SrcAttributeRegex();
+
+    private static List<string> ExtractCategories(SyndicationItem item)
+    {
+        var categories = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var category in item.Categories)
+        {
+            var raw = !string.IsNullOrWhiteSpace(category.Label) ? category.Label : category.Name;
+            var trimmed = raw?.Trim();
+            if (!string.IsNullOrEmpty(trimmed) && seen.Add(trimmed))
+            {
+                categories.Add(trimmed);
+            }
+        }
+
+        return categories;
+    }
 
     private static string? ExtractAuthors(SyndicationItem item)
     {

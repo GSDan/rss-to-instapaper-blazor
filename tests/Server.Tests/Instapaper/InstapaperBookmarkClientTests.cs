@@ -49,11 +49,13 @@ public sealed class InstapaperBookmarkClientTests
             Title = "Memory-Holed",
             Author = "Patrick Klepek, Rob Zacny (Remap Radio articles feed)",
             Image = "https://cdn.remapradio.com/thumb.jpg",
+            Tags = [new BookmarkTag("Recipes"), new BookmarkTag("Dinner")],
         }, default);
 
         using var doc = System.Text.Json.JsonDocument.Parse(_body!);
         doc.RootElement.GetProperty("author").GetString().Should().Be("Patrick Klepek, Rob Zacny (Remap Radio articles feed)");
         doc.RootElement.GetProperty("image").GetString().Should().Be("https://cdn.remapradio.com/thumb.jpg");
+        doc.RootElement.GetProperty("tags").GetRawText().Should().Be("""[{"name":"Recipes"},{"name":"Dinner"}]""");
     }
 
     [Fact]
