@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using RssToInstapaper.Server.Feeds;
 using RssToInstapaper.Server.Instapaper;
 using RssToInstapaper.Server.Persistence;
 using RssToInstapaper.Server.Persistence.Entities;
@@ -22,6 +23,7 @@ public sealed class ArticlePusher(
     AppDbContext db,
     IInstapaperBookmarkClient client,
     ITokenEncryptionService encryption,
+    IFaviconService favicons,
     TimeProvider clock,
     IOptions<IngestionOptions> options,
     ILogger<ArticlePusher> logger)
@@ -113,7 +115,8 @@ public sealed class ArticlePusher(
     public async Task<PushOutcome> PushAsync(FeedArticle article, ApplicationUser user, string token, CancellationToken ct)
     {
         var feed = article.FeedSubscription;
-        var plan = Plan(article, feed, out var problem);
+        var imageUrl = await ResolveImageUrlAsync(article, feed, ct);
+        var plan = Plan(article, feed, imageUrl, out var problem);
         if (plan is null)
         {
             article.Status = SyncStatus.Failed;
@@ -130,7 +133,7 @@ public sealed class ArticlePusher(
         catch (InstapaperApiException ex)
             when (ex.Category == InstapaperErrorCategory.ArticleRejected
                 && plan.Value.Delivery != DeliveryMethod.DirectContent
-                && ContentPlan(article, feed) is { } withContent)
+                && ContentPlan(article, feed, imageUrl) is { } withContent)
         {
             // URL-only was rejected (e.g. a page Instapaper can't scrape): try once more with the feed's content.
             logger.LogInformation("Instapaper rejected URL-only article {ArticleId} (HTTP {Status}); retrying with content", article.Id, ex.StatusCode);
@@ -202,7 +205,28 @@ public sealed class ArticlePusher(
         article.ContentHtml = null; // only needed for retries
     }
 
-    private static (BookmarkRequest Request, DeliveryMethod Delivery)? Plan(FeedArticle article, FeedSubscription feed, out string? problem)
+    private async Task<string?> ResolveImageUrlAsync(FeedArticle article, FeedSubscription feed, CancellationToken ct)
+    {
+        if (!string.IsNullOrWhiteSpace(article.ImageUrl))
+        {
+            return article.ImageUrl;
+        }
+
+        if (!string.IsNullOrWhiteSpace(feed.ImageUrl))
+        {
+            return feed.ImageUrl;
+        }
+
+        if (FeedFetcher.TryParseUrl(feed.FeedUrl, out var feedUri)
+            && await favicons.GetAsync(feedUri, ct) is { } favicon)
+        {
+            return favicon.Url.AbsoluteUri;
+        }
+
+        return null;
+    }
+
+    private static (BookmarkRequest Request, DeliveryMethod Delivery)? Plan(FeedArticle article, FeedSubscription feed, string? imageUrl, out string? problem)
     {
         problem = null;
         var hasUrl = article.ArticleUrl.Length > 0;
@@ -215,26 +239,27 @@ public sealed class ArticlePusher(
         }
         if (!hasUrl || (feed.PreferFeedContent && hasContent))
         {
-            return ContentPlan(article, feed);
+            return ContentPlan(article, feed, imageUrl);
         }
         if (feed.PreferFeedContent && !feed.FallbackToUrlIfContentMissing)
         {
             problem = "The feed item has no content and URL fallback is switched off.";
             return null;
         }
-        return (Build(article, feed, withContent: false), DeliveryMethod.UrlScrapeFallback);
+        return (Build(article, feed, imageUrl, withContent: false), DeliveryMethod.UrlScrapeFallback);
     }
 
-    private static (BookmarkRequest Request, DeliveryMethod Delivery)? ContentPlan(FeedArticle article, FeedSubscription feed) =>
+    private static (BookmarkRequest Request, DeliveryMethod Delivery)? ContentPlan(FeedArticle article, FeedSubscription feed, string? imageUrl) =>
         string.IsNullOrWhiteSpace(article.ContentHtml)
             ? null
-            : (Build(article, feed, withContent: true), DeliveryMethod.DirectContent);
+            : (Build(article, feed, imageUrl, withContent: true), DeliveryMethod.DirectContent);
 
-    private static BookmarkRequest Build(FeedArticle article, FeedSubscription feed, bool withContent) => new()
+    private static BookmarkRequest Build(FeedArticle article, FeedSubscription feed, string? imageUrl, bool withContent) => new()
     {
         Url = article.ArticleUrl.Length > 0 ? article.ArticleUrl : null,
         Title = article.Title.Length > 0 ? article.Title : null,
         Author = FormatAuthor(article.Authors, feed.Title),
+        Image = imageUrl,
         Description = article.Summary,
         Content = withContent ? article.ContentHtml : null,
         PrivateSource = withContent && article.ArticleUrl.Length == 0 ? feed.Title : null,

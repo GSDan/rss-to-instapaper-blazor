@@ -20,6 +20,7 @@ public sealed class FeedPollingBackgroundServiceTests : IngestionTestBase
         services.AddSingleton(Fetcher);
         services.AddSingleton(Bookmarks);
         services.AddSingleton(Encryption);
+        services.AddSingleton(Favicons);
         services.AddSingleton<TimeProvider>(Clock);
         services.AddSingleton(Microsoft.Extensions.Options.Options.Create(Options));
         services.AddLogging();

@@ -4,7 +4,7 @@ using Microsoft.Extensions.Caching.Memory;
 
 namespace RssToInstapaper.Server.Feeds;
 
-public sealed record Favicon(byte[] Data, string ContentType);
+public sealed record Favicon(byte[] Data, string ContentType, Uri Url);
 
 public interface IFaviconService
 {
@@ -95,7 +95,7 @@ public sealed partial class FaviconService(HttpClient http, IMemoryCache cache) 
     private async Task<Favicon?> FetchImageAsync(Uri url, CancellationToken ct)
     {
         var bytes = await FetchBytesAsync(url, MaxBytes, ct);
-        return bytes is not null && Sniff(bytes) is { } type ? new Favicon(bytes, type) : null;
+        return bytes is not null && Sniff(bytes) is { } type ? new Favicon(bytes, type, url) : null;
     }
 
     private async Task<string?> FetchTextAsync(Uri url, CancellationToken ct)

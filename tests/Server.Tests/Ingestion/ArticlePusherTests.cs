@@ -148,6 +148,72 @@ public sealed class ArticlePusherTests : IngestionTestBase
         RssToInstapaper.Server.Ingestion.ArticlePusher.FormatAuthor(authors, feedTitle).Should().Be(expected);
 
     [Fact]
+    public async Task Push_ImageFallback_PrefersArticleImageOverFeedImageAndFavicon()
+    {
+        await using (var db = NewDb())
+        {
+            db.FeedSubscriptions.Single().ImageUrl = "https://blog.example.com/feed.png";
+            await db.SaveChangesAsync();
+        }
+        Favicons.GetAsync(default!, default).ReturnsForAnyArgs(
+            new RssToInstapaper.Server.Feeds.Favicon([1], "image/png", new Uri("https://feeds.example.com/favicon.ico")));
+        AddArticle(a => a.ImageUrl = "https://blog.example.com/article.jpg");
+
+        await PushAsync();
+
+        await Bookmarks.Received(1).AddAsync(Token,
+            Arg.Is<BookmarkRequest>(r => r.Image == "https://blog.example.com/article.jpg"),
+            Arg.Any<CancellationToken>());
+        await Favicons.DidNotReceiveWithAnyArgs().GetAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task Push_ImageFallback_UsesFeedImageWhenArticleHasNone()
+    {
+        await using (var db = NewDb())
+        {
+            db.FeedSubscriptions.Single().ImageUrl = "https://blog.example.com/feed.png";
+            await db.SaveChangesAsync();
+        }
+        Favicons.GetAsync(default!, default).ReturnsForAnyArgs(
+            new RssToInstapaper.Server.Feeds.Favicon([1], "image/png", new Uri("https://feeds.example.com/favicon.ico")));
+        AddArticle();
+
+        await PushAsync();
+
+        await Bookmarks.Received(1).AddAsync(Token,
+            Arg.Is<BookmarkRequest>(r => r.Image == "https://blog.example.com/feed.png"),
+            Arg.Any<CancellationToken>());
+        await Favicons.DidNotReceiveWithAnyArgs().GetAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task Push_ImageFallback_UsesFaviconWhenNeitherArticleNorFeedHasImage()
+    {
+        Favicons.GetAsync(default!, default).ReturnsForAnyArgs(
+            new RssToInstapaper.Server.Feeds.Favicon([1], "image/png", new Uri("https://feeds.example.com/favicon.ico")));
+        AddArticle();
+
+        await PushAsync();
+
+        await Bookmarks.Received(1).AddAsync(Token,
+            Arg.Is<BookmarkRequest>(r => r.Image == "https://feeds.example.com/favicon.ico"),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Push_ImageFallback_OmitsImageWhenNoArticleFeedOrFaviconImageExists()
+    {
+        AddArticle();
+
+        await PushAsync();
+
+        await Bookmarks.Received(1).AddAsync(Token,
+            Arg.Is<BookmarkRequest>(r => r.Image == null),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task PreferFeedContent_SendsContent_AndClearsItOnceStored()
     {
         await using (var db = NewDb())

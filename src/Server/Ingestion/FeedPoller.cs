@@ -62,6 +62,7 @@ public sealed partial class FeedPoller(AppDbContext db, IFeedFetcher fetcher, Ti
                 ArticleUrl = item.Link ?? string.Empty,
                 Title = item.Title,
                 Authors = item.Authors,
+                ImageUrl = item.ImageUrl,
                 Summary = ToPlainText(item.Summary, MaxSummaryLength),
                 ContentHtml = skip ? null : item.ContentHtml, // backlog items are never pushed, so don't keep their bodies
                 PublishedUtc = published,
@@ -70,6 +71,7 @@ public sealed partial class FeedPoller(AppDbContext db, IFeedFetcher fetcher, Ti
             });
         }
 
+        feed.ImageUrl = parsed.ImageUrl;
         feed.LastPolledUtc = now;
         feed.ConsecutiveFailureCount = 0;
         feed.LastErrorMessage = null;

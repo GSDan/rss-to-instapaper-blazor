@@ -29,6 +29,7 @@ public abstract class IngestionTestBase : IDisposable
     protected IFeedFetcher Fetcher { get; } = Substitute.For<IFeedFetcher>();
     protected IInstapaperBookmarkClient Bookmarks { get; } = Substitute.For<IInstapaperBookmarkClient>();
     protected ITokenEncryptionService Encryption { get; } = Substitute.For<ITokenEncryptionService>();
+    protected IFaviconService Favicons { get; } = Substitute.For<IFaviconService>();
     protected IngestionOptions Options { get; } = new() { PushDelay = TimeSpan.Zero };
 
     protected Guid UserId { get; private set; }
@@ -62,10 +63,12 @@ public abstract class IngestionTestBase : IDisposable
     protected FeedPoller NewPoller(AppDbContext db) => new(db, Fetcher, Clock, NullLogger<FeedPoller>.Instance);
 
     protected ArticlePusher NewPusher(AppDbContext db) =>
-        new(db, Bookmarks, Encryption, Clock, Microsoft.Extensions.Options.Options.Create(Options), NullLogger<ArticlePusher>.Instance);
+        new(db, Bookmarks, Encryption, Favicons, Clock, Microsoft.Extensions.Options.Options.Create(Options), NullLogger<ArticlePusher>.Instance);
 
-    protected void FeedReturns(params FeedItemInfo[] items) =>
-        Fetcher.FetchAsync(default!, default).ReturnsForAnyArgs(new ParsedFeed("Blog", items));
+    protected void FeedReturns(params FeedItemInfo[] items) => FeedReturns(feedImageUrl: null, items);
+
+    protected void FeedReturns(string? feedImageUrl, params FeedItemInfo[] items) =>
+        Fetcher.FetchAsync(default!, default).ReturnsForAnyArgs(new ParsedFeed("Blog", items, feedImageUrl));
 
     protected Guid AddArticle(Action<FeedArticle>? configure = null)
     {

@@ -14,7 +14,7 @@ The client uses **MudBlazor** for all UI: `MudLayout`/`MudAppBar`/`MudDrawer` fo
 | `/` | Authorize | High-level feed dashboard showing cards with health status, statistics, and sync schedules. |
 | `/settings` | Authorize | Personal settings: Instapaper connection (OAuth connect or pasted token), password change. |
 | `/admin` | Authorize (Admin only) | Invite generation, user list, and global application configuration (Instapaper Client ID/Secret, Public Base URL). |
-| `/feeds/{id}` | Authorize | Feed drill-down: Per-article status table, error messages, and manual sync action. |
+| `/feeds/{id}` | Authorize | Feed drill-down: Single-column per-article card list, error messages, and manual sync action. |
 
 ---
 
@@ -120,20 +120,22 @@ The client uses **MudBlazor** for all UI: `MudLayout`/`MudAppBar`/`MudDrawer` fo
   - Checkbox: "Fall back to URL scrape if full content is missing" (default: checked).
 
 ### Feed Article Drill-Down (`/feeds/{id}`)
-- Displays a responsive list/table of articles discovered for the feed (tabular columns on wider screens, stacked labeled rows on smartphones so text is never cramped):
-  - Date published
-  - Article title & link
-  - Delivery mode (`Direct Content` vs `URL Scrape`)
-  - Status badge (`Pushed`, `Pending`, `Retrying (x/3)`, `Failed`)
-  - Inline error message for failed/retrying articles (readable directly without hover; optional tooltip on pointer devices)
-  - Touch-sized "Manual Sync" button for on-demand push of a specific item.
-- Every article row that is not already `Pushed` (so `Pending`, `Failed` and skipped ones) has a light-blue `sync` icon button on the right ("Sync this article now"). It calls `POST /api/feeds/{id}/articles/{articleId}/sync`:
+- Displays a single-column list of rounded article cards (`border-radius: 12px`, spaced vertically) discovered for the feed. Each card is laid out in three columns:
+  1. **Far left (article image):** When the article has an image URL, displays the image flush with the card's top, bottom, and left edges (no padding around it so the card's corner radius cuts cleanly into the image), cropped via `object-fit: cover` and bounded by responsive maximum widths/heights per display size (`76–92 px` wide on smartphones, `144 px` on tablets, `184 px` on desktop). Omitted cleanly when the article has no image (or if it fails to load).
+  2. **Middle (majority of the card, two main rows):**
+     - Top row: Article title in a large bold font (linking to the article URL when present).
+     - Second row: Comma-separated article authors (if provided in the RSS/Atom feed), followed by the relative publish date (`RelativeTimeText`).
+     - Inline retry schedule (`Next try …`) and error messages for retrying/failed articles appear directly beneath the second row so they are readable without hover.
+  3. **Far right (vertical stack):**
+     - Status badge (`Pushed`, `Pending`, `Retrying (x/3)`, `Failed`, `Skipped`)
+     - Touch-sized light-blue `sync` icon button ("Sync this article now") beneath the status pill for every article not already `Pushed`.
+- Clicking/tapping the per-article `sync` button calls `POST /api/feeds/{id}/articles/{articleId}/sync`:
   - While the request runs the icon becomes a spinning `progress_activity` and the button is disabled.
   - `Pushed`: the toast "Article sent to Instapaper".
   - `Pending` (transient failure): an inline notice that Instapaper couldn't take the article now and it will be retried automatically. `Failed`: an inline notice with Instapaper's error.
   - `409` (not connected, or pushes blocked): an inline notice with the server's message.
   - Afterwards the feed header and the article list are reloaded.
-- On small (`xs`) screens, the feed header stacks into three clean bands: a slightly larger favicon centred at the top (when present), the feed title spanning the full page width beneath it, and the status pill together with the action buttons (`Feeds/SyncButton.razor`, Edit, Delete) on their own row below the title with touch-friendly target sizing and spacing. On wider screens (`sm+`), they align horizontally with clean wrapping. While the feed is not idle the page re-reads it every 3 seconds, and when the sync finishes it reloads the article table too.
+- On small (`xs`) screens, the feed header stacks into three clean bands: a slightly larger favicon centred at the top (when present), the feed title spanning the full page width beneath it, and the status pill together with the action buttons (`Feeds/SyncButton.razor`, Edit, Delete) on their own row below the title with touch-friendly target sizing and spacing. On wider screens (`sm+`), they align horizontally with clean wrapping. While the feed is not idle the page re-reads it every 3 seconds, and when the sync finishes it reloads the article list too.
 - Status filter (All / Pending / Pushed / Failed / Skipped) and pagination, both adapting cleanly on smartphone screens without horizontal overflow.
 - `Retrying (x/3)` is shown for `Pending` articles with `RetryCount > 0`, along with the next retry time.
 - Edit is an icon button (Material Symbols `edit`) in the header (`Feeds/EditFeedModal.razor`, `PUT /api/feeds/{id}`). The modal changes title, poll interval and content mode (plus the URL-fallback checkbox when pushing content). Changing the content mode shows "This will only apply to articles synced from now on." Server errors map onto the fields.
@@ -213,9 +215,9 @@ The web application must provide full functional parity across smartphone-sized 
   - On dashboard cards (`Home`), the favicon and feed title span the full width of the first row, while the masked feed URL, status pill, and sync button occupy the second row (allowing the URL to wrap cleanly while keeping the status badge and sync button un-squashed with `flex-shrink: 0`).
   - On `FeedDetail` at small (`xs`) widths, the favicon renders slightly larger (`44 × 44 px`) and centred at the top (when present), the title spans the full width beneath it, and the status pill and action buttons (`Sync`, `Edit`, `Delete`) occupy their own row underneath with touch-friendly sizing and spacing. On `sm+` viewports, they sit horizontally with `flex-wrap` safety.
   - Display headings (`Typo.h4`) scale gracefully on narrow screens to prevent oversized multi-line titles from dominating the viewport.
-- **Data Tables (`FeedDetail` articles, `Admin` users):**
-  - Configure `MudTable` with a responsive breakpoint (`Breakpoint.Sm` or `Breakpoint.Md`) so rows render as stacked, labeled blocks (`DataLabel`) on smartphones instead of squeezing multi-column tables into unreadable slivers or forcing horizontal scrolling.
-  - In stacked rows, links, status chips, retry timing, inline error messages, and the per-article sync action preserve clear hierarchy and comfortable vertical rhythm.
+- **Article Cards & Data Tables (`FeedDetail` articles, `Admin` users):**
+  - `FeedDetail` renders articles as a single-column stack of rounded three-column cards (flush corner-clipped image on the far left with responsive max width/height, bold title over authors + relative publish date in the middle, and vertically stacked status pill + touch-sized sync button on the far right) so articles stay legible from 320 px smartphones through wide desktop displays.
+  - `Admin` users uses `MudTable` with `Breakpoint="Breakpoint.Sm"` so rows render as stacked, labeled blocks (`DataLabel`) on smartphones instead of squeezing multi-column tables into unreadable slivers or forcing horizontal scrolling.
 - **Inline Control Groups, Filters & Pagination:**
   - Multi-control horizontal rows — backfill amount + unit (`AddFeedModal`), invite expiry + generate button and invite URL + copy button (`Admin`), **Resume** + **Disconnect** (`Settings`) — wrap or stack cleanly on `xs` so neither inputs nor buttons are squashed.
   - Standalone filter controls (status `MudSelect` on `FeedDetail`) expand to full/comfortable width on `xs` while remaining compact (`max-width: 12rem`) on `sm+`.

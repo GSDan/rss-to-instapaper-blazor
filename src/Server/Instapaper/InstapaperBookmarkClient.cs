@@ -34,6 +34,7 @@ public sealed record BookmarkRequest
     [JsonPropertyName("url")] public string? Url { get; init; }
     [JsonPropertyName("title")] public string? Title { get; init; }
     [JsonPropertyName("author")] public string? Author { get; init; }
+    [JsonPropertyName("image")] public string? Image { get; init; }
     [JsonPropertyName("description")] public string? Description { get; init; }
     [JsonPropertyName("content")] public string? Content { get; init; }
     [JsonPropertyName("private_source")] public string? PrivateSource { get; init; }

@@ -142,4 +142,81 @@ public sealed class FeedFetcherItemTests
 
         feed.Items.Single().Authors.Should().Be("Patrick Klepek, Rob Zacny");
     }
+
+    [Fact]
+    public void Parse_Rss_ExtractsExplicitItemImages_FirstImgFallback_AndFeedImage()
+    {
+        var feed = FeedFetcher.Parse(System.Text.Encoding.UTF8.GetBytes("""
+            <rss version="2.0"
+                 xmlns:content="http://purl.org/rss/1.0/modules/content/"
+                 xmlns:media="http://search.yahoo.com/mrss/"
+                 xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+              <channel>
+                <title>Remap Radio</title>
+                <image><url>https://remapradio.com/logo.png</url><title>Remap Radio</title><link>https://remapradio.com</link></image>
+                <item>
+                  <title>Media thumbnail wins over inline img</title>
+                  <link>https://remapradio.com/posts/1</link>
+                  <media:thumbnail url="https://cdn.remapradio.com/thumb.jpg" />
+                  <content:encoded><![CDATA[<p><img src="https://cdn.remapradio.com/inline.jpg" /></p>]]></content:encoded>
+                </item>
+                <item>
+                  <title>Media content image</title>
+                  <media:content url="https://cdn.remapradio.com/video.mp4" medium="video" type="video/mp4" />
+                  <media:content url="https://cdn.remapradio.com/media.png" medium="image" type="image/png" />
+                </item>
+                <item>
+                  <title>iTunes image</title>
+                  <itunes:image href="https://cdn.remapradio.com/ep.jpg" />
+                </item>
+                <item>
+                  <title>Enclosure image</title>
+                  <enclosure url="https://cdn.remapradio.com/audio.mp3" type="audio/mpeg" length="100" />
+                  <enclosure url="https://cdn.remapradio.com/encl.webp" type="image/webp" length="100" />
+                </item>
+                <item>
+                  <title>Explicit image tag</title>
+                  <image>https://cdn.remapradio.com/direct.jpg</image>
+                </item>
+                <item>
+                  <title>First img in content skips data URI and resolves relative URL</title>
+                  <link>https://remapradio.com/posts/6</link>
+                  <content:encoded><![CDATA[<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" /><img src="/img/hero.jpg?a=1&amp;b=2" /><img src="https://cdn.remapradio.com/second.jpg" />]]></content:encoded>
+                </item>
+                <item>
+                  <title>No image at all</title>
+                  <description>Plain text only</description>
+                </item>
+              </channel>
+            </rss>
+            """), new Uri("https://remapradio.com"));
+
+        feed.ImageUrl.Should().Be("https://remapradio.com/logo.png");
+        feed.Items[0].ImageUrl.Should().Be("https://cdn.remapradio.com/thumb.jpg");
+        feed.Items[1].ImageUrl.Should().Be("https://cdn.remapradio.com/media.png");
+        feed.Items[2].ImageUrl.Should().Be("https://cdn.remapradio.com/ep.jpg");
+        feed.Items[3].ImageUrl.Should().Be("https://cdn.remapradio.com/encl.webp");
+        feed.Items[4].ImageUrl.Should().Be("https://cdn.remapradio.com/direct.jpg");
+        feed.Items[5].ImageUrl.Should().Be("https://remapradio.com/img/hero.jpg?a=1&b=2");
+        feed.Items[6].ImageUrl.Should().BeNull();
+    }
+
+    [Fact]
+    public void Parse_Atom_ExtractsLogoAndEntryImageEnclosure()
+    {
+        var feed = FeedFetcher.Parse(System.Text.Encoding.UTF8.GetBytes("""
+            <feed xmlns="http://www.w3.org/2005/Atom">
+              <title>Atom Feed</title>
+              <logo>https://atom.example.com/logo.png</logo>
+              <updated>2026-11-02T10:00:00Z</updated>
+              <entry>
+                <title>Entry</title><id>urn:1</id><updated>2026-11-02T10:00:00Z</updated>
+                <link rel="enclosure" type="image/jpeg" href="https://atom.example.com/pic.jpg" />
+              </entry>
+            </feed>
+            """));
+
+        feed.ImageUrl.Should().Be("https://atom.example.com/logo.png");
+        feed.Items.Single().ImageUrl.Should().Be("https://atom.example.com/pic.jpg");
+    }
 }

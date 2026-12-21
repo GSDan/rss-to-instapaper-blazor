@@ -157,9 +157,20 @@ public sealed class FeedEndpointsTests : IAsyncLifetime, IDisposable
     [Fact]
     public async Task Create_RevivingADeletedFeed_ReadsItAgain_WithoutDuplicatingItsHistory()
     {
-        var item = new FeedItemInfo { Id = "a", Link = "https://blog.example.com/a", Title = "A", PublishedUtc = DateTime.UtcNow.AddDays(-1) };
+        var item = new FeedItemInfo
+        {
+            Id = "a",
+            Link = "https://blog.example.com/a",
+            Title = "A",
+            Authors = "Patrick Klepek, Rob Zacny",
+            ImageUrl = "https://blog.example.com/a.jpg",
+            PublishedUtc = DateTime.UtcNow.AddDays(-1),
+        };
         _factory.FeedFetcher.FetchAsync(default!, default).ReturnsForAnyArgs(new ParsedFeed("Feed", [item]));
         var feed = await CreateFeedAsync(_client);
+        var initialPage = (await _client.GetFromJsonAsync<FeedArticlePage>($"/api/feeds/{feed.Id}/articles"))!;
+        initialPage.Items.Should().ContainSingle().Which.Should().Match<FeedArticleDto>(a =>
+            a.Authors == "Patrick Klepek, Rob Zacny" && a.ImageUrl == "https://blog.example.com/a.jpg");
         await _client.DeleteAsync($"/api/feeds/{feed.Id}");
         _factory.FeedFetcher.FetchAsync(default!, default).ReturnsForAnyArgs(new ParsedFeed("Feed",
             [item, new FeedItemInfo { Id = "b", Link = "https://blog.example.com/b", Title = "B", PublishedUtc = DateTime.UtcNow }]));
@@ -371,7 +382,7 @@ public sealed class FeedEndpointsTests : IAsyncLifetime, IDisposable
     public async Task Favicon_ReturnsTheSitesIcon_LookedUpFromTheFeedUrl()
     {
         var feed = await CreateFeedAsync(_client);
-        _factory.Favicons.GetAsync(default!, default).ReturnsForAnyArgs(new Favicon([0x89, 0x50, 0x4E, 0x47], "image/png"));
+        _factory.Favicons.GetAsync(default!, default).ReturnsForAnyArgs(new Favicon([0x89, 0x50, 0x4E, 0x47], "image/png", new Uri("https://feeds.example.com/favicon.ico")));
 
         var response = await _client.GetAsync($"/api/feeds/{feed.Id}/favicon");
 

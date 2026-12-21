@@ -16,14 +16,14 @@
 - **Scenarios:**
   1. `FeedPollerTests.FirstPoll_SkipsItemsOlderThanTheBackfillCutoff_AndQueuesTheRest`: items published before the cutoff are stored as `SkippedBacklog`, the rest as `Pending`. `LaterPolls_QueueNewItemsEvenWhenOld_AndIgnoreKnownOnes` covers polls after the first.
   2. `BackfillTests.Cutoff_SubtractsTheWindowInTheChosenUnit`: theory over `Days`, `Weeks` and `Months`; `Cutoff_Months_ClampsToTheEndOfShorterMonths` covers month-end boundaries. `FeedEndpointsTests.Create_StoresTheFeedForTheCallerAndComputesTheBackfillCutoff` checks the cutoff is stored on create.
-  3. `FeedFetcherTests` (`Parse_Rss_*`, `Parse_Atom_*`, `Parse_NonFeed_Throws`, `Parse_DoctypeIsProhibited`): RSS 2.0 and Atom parsing, including `<content:encoded>`, multiple `<author>` / `<dc:creator>` tags, the alternate link and summary.
+  3. `FeedFetcherTests` (`Parse_Rss_*`, `Parse_Atom_*`, `Parse_NonFeed_Throws`, `Parse_DoctypeIsProhibited`): RSS 2.0 and Atom parsing, including `<content:encoded>`, multiple `<author>` / `<dc:creator>` tags, explicit item images (`<media:thumbnail>`, `<media:content>`, `<itunes:image>`, `<image>`, image enclosures), first `<img>` fallback, feed-level image tags, the alternate link and summary.
   4. `FeedPollerTests`: deduplication (`DeduplicationHash_PrefersIdThenLinkThenTitleAndDate_AndIsPerFeed`, `DuplicateItemsInOneFeed_AreStoredOnce`), scheduling (`Poll_SchedulesTheNextPollAndResetsFailures`, `FetchFailure_CountsAFailure_…`) and `ToPlainText_TruncatesTo500`.
 
 ### Module B: Content Extraction & Fallback Rules Engine
 The rules live in `ArticlePusher` and are tested through it. There is no separate resolver class.
 - **Class:** `ArticlePusherTests`
 - **Scenarios:**
-  1. `UrlOnly_SendsTheUrlTitleAndDescription_WithTheDecryptedToken`: URL-only delivery, including bookmark `author` formatting (`"Author A, Author B (Feed Title)"` when authors exist, or `"Feed Title"` without parentheses when none exist).
+  1. `UrlOnly_SendsTheUrlTitleAndDescription_WithTheDecryptedToken`: URL-only delivery, including bookmark `author` formatting (`"Author A, Author B (Feed Title)"` when authors exist, or `"Feed Title"` without parentheses when none exist) and `image` fallback precedence (article image → feed image → feed favicon → omitted).
   2. `PreferFeedContent_SendsContent_AndClearsItOnceStored`: `<content:encoded>` HTML is prioritised when present, and the stored body is cleared once pushed.
   3. `PreferFeedContent_WithoutContent_FallsBackToTheUrl_OrFailsWhenFallbackIsOff`: with fallback enabled the article is sent as `UrlScrapeFallback`. With it disabled the article fails (`Failed`, error recorded) instead of throwing.
   4. `ItemWithoutLink_IsSentAsContentWithPrivateSource` and `ItemWithoutLinkOrContent_FailsWithoutCallingInstapaper`.
@@ -48,7 +48,7 @@ The rules live in `ArticlePusher` and are tested through it. There is no separat
 ### Module E: Instapaper API Client
 - **Class:** `InstapaperBookmarkClientTests` (fake `HttpMessageHandler`)
 - **Scenarios:**
-  1. `Add_PostsJsonWithBearerToken_OmitsNullFields_AndReturnsTheId`: asserts `Authorization: Bearer`, `Content-Type: application/json`, field mapping (including `author`, with null fields omitted) and that the bookmark id is returned.
+  1. `Add_PostsJsonWithBearerToken_OmitsNullFields_AndReturnsTheId`: asserts `Authorization: Bearer`, `Content-Type: application/json`, field mapping (including `author` and `image`, with null fields omitted) and that the bookmark id is returned.
   2. `Add_SendsPrivateSourceUnderItsSnakeCaseName`: no link plus content sends `private_source` and `content`, with no `url`.
   3. `Add_SuccessWithUnreadableBody_ReturnsNullId`.
   4. `Add_ClassifiesFailuresByStatusOnly`: theory over `400/404/418 → ArticleRejected`, `401/402/403 → AccountBlocked`, `429/500/503 → Transient`; the error envelope `message` is captured, never used for branching.
@@ -144,4 +144,4 @@ Verified via browser/DevTools device emulation (e.g. headless Chrome over CDP; n
 1. **No horizontal overflow:** `document.documentElement.scrollWidth <= window.innerWidth` on every route and open modal, including with long feed titles, masked URLs, redirect URIs, invite links, and error messages.
 2. **Touch targets & spacing:** All interactive controls (buttons, icon buttons, nav links, drawer toggle, pagination items, dialog actions) meet the `>= 44 × 44 px` hit-area minimum with `>= 8 px` separation between adjacent actions.
 3. **Mouse- and hardware-keyboard-free flows:** Every core workflow (setup, login, add/inspect/edit/delete feed, manual feed & article sync, article filtering/pagination, Instapaper connect/disconnect/resume, invite creation/copy, password change, sign out) completes using touch/tap interactions and virtual input alone, with no hover-only errors or essential tooltips.
-4. **Adaptive layouts:** Navigation drawer starts closed as a temporary overlay on `< md` and closes after navigation; app bar stays single-row on `xs`; article and user tables switch to stacked labeled rows on smartphones; headers, inline control rows, and pagination wrap cleanly without cramped text or deformed controls.
+4. **Adaptive layouts:** Navigation drawer starts closed as a temporary overlay on `< md` and closes after navigation; app bar stays single-row on `xs`; `FeedDetail` renders responsive single-column 3-column article cards and `Admin` users switches to stacked labeled rows on smartphones; headers, inline control rows, and pagination wrap cleanly without cramped text or deformed controls.

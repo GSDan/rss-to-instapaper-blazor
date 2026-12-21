@@ -33,6 +33,7 @@ public sealed class FaviconServiceTests
 
         icon!.ContentType.Should().Be("image/png");
         icon.Data.Should().Equal(Png);
+        icon.Url.Should().Be(new Uri("https://feeds.example.com/favicon.ico"));
         _requests.Should().OnlyContain(u => u.Host == "feeds.example.com" && !u.ToString().Contains("secret") && !u.ToString().Contains("private"));
     }
 
@@ -46,6 +47,7 @@ public sealed class FaviconServiceTests
 
         icon.Should().NotBeNull();
         icon!.ContentType.Should().Be("image/png");
+        icon.Url.Should().Be(new Uri("https://feeds.example.com/static/icon.png?v=2&x=1"));
     }
 
     [Fact]
@@ -84,6 +86,7 @@ public sealed class FaviconServiceTests
         var icon = await Create().GetAsync(new Uri("https://feeds.example.com/rss?token=secret"), default);
 
         icon.Should().NotBeNull();
+        icon!.Url.Should().Be(new Uri("https://example.com/favicon.ico"));
         _requests.Select(u => u.Host).Distinct().Should().Equal("feeds.example.com", "example.com");
         _requests.Should().OnlyContain(u => !u.ToString().Contains("secret"));
     }

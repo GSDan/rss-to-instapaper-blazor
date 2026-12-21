@@ -13,6 +13,7 @@ public class FeedArticle
     public string ArticleUrl { get; set; } = string.Empty;               // empty when the item has no link (pushed via private_source)
     public string Title { get; set; } = string.Empty;
     public string? Authors { get; set; }      // comma-separated authors captured at ingest; combined with feed title for Instapaper `author`
+    public string? ImageUrl { get; set; }     // explicit article image/thumbnail URL or first <img> in content, captured at ingest
     public string? Summary { get; set; }      // plain text, sent as Instapaper `description`
     public string? ContentHtml { get; set; }  // full HTML captured at ingest so retries need no re-fetch; cleared when Pushed
     public DateTime PublishedUtc { get; set; }

@@ -319,6 +319,8 @@ Soft-deletes the feed: `DeletedUtc` is set, so it is no longer polled, listed or
     {
       "id": "9bb67f81-9b16-419b-a0da-b7b51b7524bb",
       "title": "Zero-Day Vulnerability Report",
+      "authors": "Patrick Klepek, Rob Zacny",
+      "imageUrl": "https://private-feed.example.com/images/zero-day.jpg",
       "articleUrl": "https://private-feed.example.com/posts/zero-day",
       "publishedUtc": "2026-11-10T08:00:00Z",
       "status": "Failed",

@@ -78,6 +78,8 @@ public sealed record FeedArticleDto
 {
     public Guid Id { get; init; }
     public string Title { get; init; } = string.Empty;
+    public string? Authors { get; init; }
+    public string? ImageUrl { get; init; }
     public string ArticleUrl { get; init; } = string.Empty;
     public DateTime PublishedUtc { get; init; }
 

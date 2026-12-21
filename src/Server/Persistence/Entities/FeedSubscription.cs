@@ -13,6 +13,7 @@ public class FeedSubscription
 
     public string Title { get; set; } = string.Empty;
     public string FeedUrl { get; set; } = string.Empty; // Private RSS URL; never exposed to other users
+    public string? ImageUrl { get; set; } // Feed-level image URL (<image>/<logo>/<itunes:image>), refreshed on poll
 
     public int PollIntervalMinutes { get; set; } = 60;  // allowed range 15..1440
     public bool PreferFeedContent { get; set; } = false;

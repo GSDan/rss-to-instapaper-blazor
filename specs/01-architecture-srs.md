@@ -136,7 +136,7 @@ A newly added feed (`POST /api/feeds`) gets one immediate poll inside the reques
 ### Per-Poll Article Processing
 1. Fetch and parse the feed (RSS 2.0 and Atom).
 2. For each item compute `ArticleDeduplicationHash = SHA256(FeedId + (item guid ?? link ?? title + published))`. Items already stored are ignored.
-3. New items: on the feed's first poll, items older than the backfill cutoff are stored as `SkippedBacklog`; everything else is stored as `Pending` with `Title`, `Authors`, `Summary` and `ContentHtml` captured so retries never need to re-fetch the feed.
+3. New items: on the feed's first poll, items older than the backfill cutoff are stored as `SkippedBacklog`; everything else is stored as `Pending` with `Title`, `Authors`, `ImageUrl`, `Summary` and `ContentHtml` captured so retries never need to re-fetch the feed. The feed's own image URL (if any) is also refreshed on `FeedSubscription.ImageUrl`.
 4. Pending articles are pushed sequentially per user (with a configurable small delay between pushes, default 1s) to avoid triggering rate limits.
 
 ### Instapaper API v2 Ingestion Specifications
@@ -147,6 +147,7 @@ A newly added feed (`POST /api/feeds`) gets one immediate poll inside the reques
   - `url`: Article link from RSS `<link>` / Atom `<link rel="alternate">`.
   - `title`: Article title (always sent; omitting it makes Instapaper look it up synchronously).
   - `author`: Comma-separated article authors from the feed (RSS `<author>` / `<dc:creator>` or Atom `<author>`) with the feed title in parentheses, e.g. `Patrick Klepek, Rob Zacny (Remap Radio articles feed)`. When the article has no author information, the feed title alone without parentheses.
+  - `image`: HTTP(S) image URL resolved in order: (1) an explicit article image/thumbnail tag (`<media:thumbnail>`, `<media:content>` with image medium/type, `<itunes:image>`, `<image>`, or an image `<enclosure>` / `<link rel="enclosure">`); (2) the `src` of the first `<img>` in the article content (falling back to HTML in the summary); (3) the feed's image tag (RSS `<channel><image><url>`, Atom `<logo>`/`<icon>`, or `<itunes:image>`); (4) the feed site's verified favicon URL (resolved from the feed's origin/parent domains only, never leaking private feed paths or query strings). Omitted when none is available.
   - `description`: Plain-text RSS `<description>` / Atom `<summary>`, when present (HTML stripped, truncated to 500 chars).
   - `content`: Article HTML, only when `DeliveryType == DirectContent`.
   - `private_source`: Feed title, only when the item has **no link** and content is available (sent with `content`, `url` omitted).
