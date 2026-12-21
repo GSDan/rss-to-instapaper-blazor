@@ -111,8 +111,8 @@ public sealed class ArticlePusherTests : IngestionTestBase
         await PushAsync();
 
         await Bookmarks.Received(1).AddAsync(Token,
-            Arg.Is<BookmarkRequest>(r => r.Url == "https://blog.example.com/a" && r.Title == "A" && r.Description == "short"
-                && r.Content == null && r.PrivateSource == null),
+            Arg.Is<BookmarkRequest>(r => r.Url == "https://blog.example.com/a" && r.Title == "A" && r.Author == "Blog"
+                && r.Description == "short" && r.Content == null && r.PrivateSource == null),
             Arg.Any<CancellationToken>());
         var article = Load(id);
         article.Status.Should().Be(SyncStatus.Pushed);
@@ -120,6 +120,32 @@ public sealed class ArticlePusherTests : IngestionTestBase
         article.InstapaperBookmarkId.Should().Be(1001);
         article.PushedUtc.Should().Be(Start);
     }
+
+    [Fact]
+    public async Task Push_FormatsAuthorWithFeedTitleInParentheses_WhenArticleHasAuthors()
+    {
+        await using (var db = NewDb())
+        {
+            db.FeedSubscriptions.Single().Title = "Remap Radio articles feed";
+            await db.SaveChangesAsync();
+        }
+        AddArticle(a => a.Authors = "Patrick Klepek, Rob Zacny");
+
+        await PushAsync();
+
+        await Bookmarks.Received(1).AddAsync(Token,
+            Arg.Is<BookmarkRequest>(r => r.Author == "Patrick Klepek, Rob Zacny (Remap Radio articles feed)"),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("Patrick Klepek, Rob Zacny", "Remap Radio articles feed", "Patrick Klepek, Rob Zacny (Remap Radio articles feed)")]
+    [InlineData(null, "Remap Radio articles feed", "Remap Radio articles feed")]
+    [InlineData("   ", "Remap Radio articles feed", "Remap Radio articles feed")]
+    [InlineData("Patrick Klepek", "", "Patrick Klepek")]
+    [InlineData(null, "", null)]
+    public void FormatAuthor_CombinesAuthorsAndFeedTitle(string? authors, string? feedTitle, string? expected) =>
+        RssToInstapaper.Server.Ingestion.ArticlePusher.FormatAuthor(authors, feedTitle).Should().Be(expected);
 
     [Fact]
     public async Task PreferFeedContent_SendsContent_AndClearsItOnceStored()

@@ -39,6 +39,22 @@ public sealed class InstapaperBookmarkClientTests
     }
 
     [Fact]
+    public async Task Add_SerializesAuthorField_WhenProvided()
+    {
+        var client = CreateClient(() => Json(HttpStatusCode.OK, """{"id": 10}"""));
+
+        await client.AddAsync("t", new BookmarkRequest
+        {
+            Url = "https://remapradio.com/articles/memory-holed",
+            Title = "Memory-Holed",
+            Author = "Patrick Klepek, Rob Zacny (Remap Radio articles feed)",
+        }, default);
+
+        using var doc = System.Text.Json.JsonDocument.Parse(_body!);
+        doc.RootElement.GetProperty("author").GetString().Should().Be("Patrick Klepek, Rob Zacny (Remap Radio articles feed)");
+    }
+
+    [Fact]
     public async Task Add_SendsPrivateSourceUnderItsSnakeCaseName()
     {
         var client = CreateClient(() => Json(HttpStatusCode.OK, """{"id": 9}"""));

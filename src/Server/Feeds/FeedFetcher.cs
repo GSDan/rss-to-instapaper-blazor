@@ -10,6 +10,7 @@ public sealed record FeedItemInfo
     public string? Id { get; init; }
     public string? Link { get; init; }
     public string Title { get; init; } = string.Empty;
+    public string? Authors { get; init; }
     public string? Summary { get; init; }
     public string? ContentHtml { get; init; }
 
@@ -30,6 +31,7 @@ public sealed class FeedFetcher(HttpClient http) : IFeedFetcher
 {
     public const long MaxBytes = 5 * 1024 * 1024;
     private const string ContentModule = "http://purl.org/rss/1.0/modules/content/";
+    private const string DublinCoreModule = "http://purl.org/dc/elements/1.1/";
 
     public static bool TryParseUrl(string? value, out Uri url) =>
         Uri.TryCreate(value?.Trim(), UriKind.Absolute, out url!) && url.Scheme is "http" or "https";
@@ -133,9 +135,44 @@ public sealed class FeedFetcher(HttpClient http) : IFeedFetcher
             Id = string.IsNullOrWhiteSpace(item.Id) ? null : item.Id.Trim(),
             Link = link?.AbsoluteUri,
             Title = item.Title?.Text?.Trim() ?? string.Empty,
+            Authors = ExtractAuthors(item),
             Summary = isRss ? item.Summary?.Text ?? contentText : item.Summary?.Text, // RSS puts <description> in either, depending on <content:encoded>
             ContentHtml = NullIfBlank(isRss ? ContentEncoded(item) : contentText ?? ContentEncoded(item)),
         };
+    }
+
+    private static string? ExtractAuthors(SyndicationItem item)
+    {
+        var authors = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void Add(string? raw)
+        {
+            var trimmed = raw?.Trim();
+            if (!string.IsNullOrEmpty(trimmed) && seen.Add(trimmed))
+            {
+                authors.Add(trimmed);
+            }
+        }
+
+        // Atom populates Name (and optionally Email); RSS 2.0 puts <author> text into Email.
+        foreach (var person in item.Authors)
+        {
+            Add(!string.IsNullOrWhiteSpace(person.Name) ? person.Name : person.Email);
+        }
+
+        // Handle additional <author> elements or <dc:creator> elements surfaced as extensions.
+        foreach (var ext in item.ElementExtensions)
+        {
+            var isRssAuthor = ext.OuterName == "author" && string.IsNullOrEmpty(ext.OuterNamespace);
+            var isDcCreator = ext.OuterName == "creator" && ext.OuterNamespace == DublinCoreModule;
+            if (isRssAuthor || isDcCreator)
+            {
+                Add(ext.GetObject<string>());
+            }
+        }
+
+        return authors.Count > 0 ? string.Join(", ", authors) : null;
     }
 
     private static string? ContentEncoded(SyndicationItem item)

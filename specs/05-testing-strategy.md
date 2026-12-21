@@ -16,14 +16,14 @@
 - **Scenarios:**
   1. `FeedPollerTests.FirstPoll_SkipsItemsOlderThanTheBackfillCutoff_AndQueuesTheRest`: items published before the cutoff are stored as `SkippedBacklog`, the rest as `Pending`. `LaterPolls_QueueNewItemsEvenWhenOld_AndIgnoreKnownOnes` covers polls after the first.
   2. `BackfillTests.Cutoff_SubtractsTheWindowInTheChosenUnit`: theory over `Days`, `Weeks` and `Months`; `Cutoff_Months_ClampsToTheEndOfShorterMonths` covers month-end boundaries. `FeedEndpointsTests.Create_StoresTheFeedForTheCallerAndComputesTheBackfillCutoff` checks the cutoff is stored on create.
-  3. `FeedFetcherTests` (`Parse_Rss_*`, `Parse_Atom_*`, `Parse_NonFeed_Throws`, `Parse_DoctypeIsProhibited`): RSS 2.0 and Atom parsing, including `<content:encoded>`, the alternate link and summary.
+  3. `FeedFetcherTests` (`Parse_Rss_*`, `Parse_Atom_*`, `Parse_NonFeed_Throws`, `Parse_DoctypeIsProhibited`): RSS 2.0 and Atom parsing, including `<content:encoded>`, multiple `<author>` / `<dc:creator>` tags, the alternate link and summary.
   4. `FeedPollerTests`: deduplication (`DeduplicationHash_PrefersIdThenLinkThenTitleAndDate_AndIsPerFeed`, `DuplicateItemsInOneFeed_AreStoredOnce`), scheduling (`Poll_SchedulesTheNextPollAndResetsFailures`, `FetchFailure_CountsAFailure_…`) and `ToPlainText_TruncatesTo500`.
 
 ### Module B: Content Extraction & Fallback Rules Engine
 The rules live in `ArticlePusher` and are tested through it. There is no separate resolver class.
 - **Class:** `ArticlePusherTests`
 - **Scenarios:**
-  1. `UrlOnly_SendsTheUrlTitleAndDescription_WithTheDecryptedToken`: URL-only delivery.
+  1. `UrlOnly_SendsTheUrlTitleAndDescription_WithTheDecryptedToken`: URL-only delivery, including bookmark `author` formatting (`"Author A, Author B (Feed Title)"` when authors exist, or `"Feed Title"` without parentheses when none exist).
   2. `PreferFeedContent_SendsContent_AndClearsItOnceStored`: `<content:encoded>` HTML is prioritised when present, and the stored body is cleared once pushed.
   3. `PreferFeedContent_WithoutContent_FallsBackToTheUrl_OrFailsWhenFallbackIsOff`: with fallback enabled the article is sent as `UrlScrapeFallback`. With it disabled the article fails (`Failed`, error recorded) instead of throwing.
   4. `ItemWithoutLink_IsSentAsContentWithPrivateSource` and `ItemWithoutLinkOrContent_FailsWithoutCallingInstapaper`.
@@ -48,7 +48,7 @@ The rules live in `ArticlePusher` and are tested through it. There is no separat
 ### Module E: Instapaper API Client
 - **Class:** `InstapaperBookmarkClientTests` (fake `HttpMessageHandler`)
 - **Scenarios:**
-  1. `Add_PostsJsonWithBearerToken_OmitsNullFields_AndReturnsTheId`: asserts `Authorization: Bearer`, `Content-Type: application/json`, field mapping (null fields omitted) and that the bookmark id is returned.
+  1. `Add_PostsJsonWithBearerToken_OmitsNullFields_AndReturnsTheId`: asserts `Authorization: Bearer`, `Content-Type: application/json`, field mapping (including `author`, with null fields omitted) and that the bookmark id is returned.
   2. `Add_SendsPrivateSourceUnderItsSnakeCaseName`: no link plus content sends `private_source` and `content`, with no `url`.
   3. `Add_SuccessWithUnreadableBody_ReturnsNullId`.
   4. `Add_ClassifiesFailuresByStatusOnly`: theory over `400/404/418 → ArticleRejected`, `401/402/403 → AccountBlocked`, `429/500/503 → Transient`; the error envelope `message` is captured, never used for branching.

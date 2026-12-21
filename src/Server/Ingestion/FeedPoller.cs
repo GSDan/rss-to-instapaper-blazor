@@ -61,6 +61,7 @@ public sealed partial class FeedPoller(AppDbContext db, IFeedFetcher fetcher, Ti
                 ArticleDeduplicationHash = hash,
                 ArticleUrl = item.Link ?? string.Empty,
                 Title = item.Title,
+                Authors = item.Authors,
                 Summary = ToPlainText(item.Summary, MaxSummaryLength),
                 ContentHtml = skip ? null : item.ContentHtml, // backlog items are never pushed, so don't keep their bodies
                 PublishedUtc = published,

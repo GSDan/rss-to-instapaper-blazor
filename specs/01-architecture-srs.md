@@ -136,7 +136,7 @@ A newly added feed (`POST /api/feeds`) gets one immediate poll inside the reques
 ### Per-Poll Article Processing
 1. Fetch and parse the feed (RSS 2.0 and Atom).
 2. For each item compute `ArticleDeduplicationHash = SHA256(FeedId + (item guid ?? link ?? title + published))`. Items already stored are ignored.
-3. New items: on the feed's first poll, items older than the backfill cutoff are stored as `SkippedBacklog`; everything else is stored as `Pending` with `Title`, `Summary` and `ContentHtml` captured so retries never need to re-fetch the feed.
+3. New items: on the feed's first poll, items older than the backfill cutoff are stored as `SkippedBacklog`; everything else is stored as `Pending` with `Title`, `Authors`, `Summary` and `ContentHtml` captured so retries never need to re-fetch the feed.
 4. Pending articles are pushed sequentially per user (with a configurable small delay between pushes, default 1s) to avoid triggering rate limits.
 
 ### Instapaper API v2 Ingestion Specifications
@@ -146,6 +146,7 @@ A newly added feed (`POST /api/feeds`) gets one immediate poll inside the reques
 - **Payload Mapping:**
   - `url`: Article link from RSS `<link>` / Atom `<link rel="alternate">`.
   - `title`: Article title (always sent; omitting it makes Instapaper look it up synchronously).
+  - `author`: Comma-separated article authors from the feed (RSS `<author>` / `<dc:creator>` or Atom `<author>`) with the feed title in parentheses, e.g. `Patrick Klepek, Rob Zacny (Remap Radio articles feed)`. When the article has no author information, the feed title alone without parentheses.
   - `description`: Plain-text RSS `<description>` / Atom `<summary>`, when present (HTML stripped, truncated to 500 chars).
   - `content`: Article HTML, only when `DeliveryType == DirectContent`.
   - `private_source`: Feed title, only when the item has **no link** and content is available (sent with `content`, `url` omitted).

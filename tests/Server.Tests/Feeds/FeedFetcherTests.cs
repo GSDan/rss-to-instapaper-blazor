@@ -99,4 +99,47 @@ public sealed class FeedFetcherItemTests
         item.Summary.Should().Be("Sum");
         item.ContentHtml.Should().BeNull();
     }
+
+    [Fact]
+    public void Parse_Rss_ReadsMultipleAuthorTagsAndDcCreators()
+    {
+        var feed = FeedFetcher.Parse(System.Text.Encoding.UTF8.GetBytes("""
+            <rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>Remap Radio articles feed</title>
+              <item>
+                <title>Memory-Holed</title>
+                <link>https://remapradio.com/articles/memory-holed</link>
+                <author>Patrick Klepek</author>
+                <author>Rob Zacny</author>
+              </item>
+              <item>
+                <title>Creator post</title>
+                <dc:creator>Janet Garcia</dc:creator>
+                <author>Janet Garcia</author>
+                <dc:creator>Chia</dc:creator>
+              </item>
+              <item>
+                <title>Anonymous post</title>
+              </item>
+            </channel></rss>
+            """));
+
+        feed.Items[0].Authors.Should().Be("Patrick Klepek, Rob Zacny");
+        feed.Items[1].Authors.Should().Be("Janet Garcia, Chia");
+        feed.Items[2].Authors.Should().BeNull();
+    }
+
+    [Fact]
+    public void Parse_Atom_ReadsMultipleAuthorNames()
+    {
+        var feed = FeedFetcher.Parse(System.Text.Encoding.UTF8.GetBytes("""
+            <feed xmlns="http://www.w3.org/2005/Atom"><title>Atom Feed</title><updated>2026-11-02T10:00:00Z</updated>
+              <entry><title>E</title><id>urn:e</id><updated>2026-11-02T10:00:00Z</updated>
+                <author><name>Patrick Klepek</name><email>patrick@example.com</email></author>
+                <author><name>Rob Zacny</name></author>
+              </entry>
+            </feed>
+            """));
+
+        feed.Items.Single().Authors.Should().Be("Patrick Klepek, Rob Zacny");
+    }
 }

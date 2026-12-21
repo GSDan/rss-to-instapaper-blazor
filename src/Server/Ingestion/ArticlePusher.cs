@@ -234,8 +234,25 @@ public sealed class ArticlePusher(
     {
         Url = article.ArticleUrl.Length > 0 ? article.ArticleUrl : null,
         Title = article.Title.Length > 0 ? article.Title : null,
+        Author = FormatAuthor(article.Authors, feed.Title),
         Description = article.Summary,
         Content = withContent ? article.ContentHtml : null,
         PrivateSource = withContent && article.ArticleUrl.Length == 0 ? feed.Title : null,
     };
+
+    internal static string? FormatAuthor(string? articleAuthors, string? feedTitle)
+    {
+        var authors = articleAuthors?.Trim();
+        var feed = feedTitle?.Trim();
+        var hasAuthors = !string.IsNullOrEmpty(authors);
+        var hasFeed = !string.IsNullOrEmpty(feed);
+
+        return (hasAuthors, hasFeed) switch
+        {
+            (true, true) => $"{authors} ({feed})",
+            (false, true) => feed,
+            (true, false) => authors,
+            _ => null,
+        };
+    }
 }

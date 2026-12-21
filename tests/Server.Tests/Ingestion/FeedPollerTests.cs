@@ -8,9 +8,9 @@ namespace RssToInstapaper.Server.Tests.Ingestion;
 
 public sealed class FeedPollerTests : IngestionTestBase
 {
-    private static FeedItemInfo Item(string id, int daysAgo, string? content = null) => new()
+    private static FeedItemInfo Item(string id, int daysAgo, string? content = null, string? authors = null) => new()
     {
-        Id = id, Link = $"https://blog.example.com/{id}", Title = $"Post {id}",
+        Id = id, Link = $"https://blog.example.com/{id}", Title = $"Post {id}", Authors = authors,
         Summary = "<p>Hello &amp; <b>welcome</b></p>", ContentHtml = content, PublishedUtc = Start.AddDays(-daysAgo),
     };
 
@@ -23,7 +23,7 @@ public sealed class FeedPollerTests : IngestionTestBase
     [Fact]
     public async Task FirstPoll_SkipsItemsOlderThanTheBackfillCutoff_AndQueuesTheRest()
     {
-        FeedReturns(Item("new", 2, "<p>full</p>"), Item("old", 90, "<p>old body</p>"));
+        FeedReturns(Item("new", 2, "<p>full</p>", "Patrick Klepek, Rob Zacny"), Item("old", 90, "<p>old body</p>"));
 
         await PollAsync();
 
@@ -31,6 +31,7 @@ public sealed class FeedPollerTests : IngestionTestBase
         var articles = await db.FeedArticles.ToListAsync();
         var fresh = articles.Single(a => a.Title == "Post new");
         fresh.Status.Should().Be(SyncStatus.Pending);
+        fresh.Authors.Should().Be("Patrick Klepek, Rob Zacny");
         fresh.ContentHtml.Should().Be("<p>full</p>");
         fresh.Summary.Should().Be("Hello & welcome", "tags are stripped and entities decoded");
         var old = articles.Single(a => a.Title == "Post old");
