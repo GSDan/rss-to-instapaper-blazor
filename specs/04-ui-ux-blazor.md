@@ -67,6 +67,7 @@ The client uses **MudBlazor** for all UI: `MudLayout`/`MudAppBar`/`MudDrawer` fo
   - calls `POST /api/auth/logout`, then
   - does a **full page reload** to `/login`, which discards everything the previous session left in client memory.
 - The navigation drawer uses `DrawerVariant.Responsive` (docked on desktop, collapsible temporary overlay on mobile/tablet that starts closed and closes after navigation).
+- **Plain-HTTP LAN boot compatibility:** `wwwroot/js/crypto-shim.js` (loaded before `blazor.webassembly.js` in `wwwroot/index.html`) defines a minimal `crypto.subtle` (`SHA-256` `digest` only) fallback when `globalThis.crypto.subtle` is absent on non-HTTPS, non-`localhost` origins, satisfying `.NET 11`'s `dotnet.js` startup check while remaining a no-op on HTTPS and `localhost`.
 - If the user has no Instapaper credentials or pushes are blocked, a persistent banner on every page links to `/settings`.
 
 ### Login (`/login`)
