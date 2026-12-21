@@ -9,7 +9,7 @@
 
 <MudText Typo="Typo.h4" HtmlTag="h1" Class="mb-4">Settings</MudText>
 
-<MudCard Class="mb-4" Style="max-width: 32rem" aria-labelledby="instapaper-heading">
+<MudCard Class="mb-4" Style="width: 100%; max-width: 32rem" aria-labelledby="instapaper-heading">
     <MudCardContent>
         <MudText Typo="Typo.h6" HtmlTag="h2" id="instapaper-heading" Class="mb-2">Instapaper connection</MudText>
 
@@ -30,7 +30,7 @@
         {
             @if (Me.InstapaperBlockedReason is not null)
             {
-                <MudAlert Severity="Severity.Error" Class="mb-3" role="alert">
+                <MudAlert Severity="Severity.Error" Class="mb-3 wrap-anywhere" role="alert">
                     <strong>Pushes are paused.</strong> Instapaper reported: @Me.InstapaperBlockedReason
                     <MudText Typo="Typo.caption" Class="d-block mt-2">
                         For HTTP 401/403, reconnect or paste a new token below. For HTTP 402 (quota), press
@@ -52,7 +52,7 @@
                     <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">Since @connected.ToLocalTime().ToString("d", System.Globalization.CultureInfo.CurrentCulture)</MudText>
                 }
             </MudText>
-            <div class="d-flex gap-2">
+            <div class="d-flex flex-wrap gap-2">
                 @if (Me.InstapaperBlockedReason is not null)
                 {
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ResumeAsync" Disabled="_busy">Resume</MudButton>
@@ -83,7 +83,7 @@
     </MudCardContent>
 </MudCard>
 
-<MudCard Style="max-width: 32rem" aria-labelledby="change-password-heading">
+<MudCard Style="width: 100%; max-width: 32rem" aria-labelledby="change-password-heading">
     <MudCardContent>
         <MudText Typo="Typo.h6" HtmlTag="h2" id="change-password-heading">Change password</MudText>
         <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">Your other signed-in devices will be signed out within a few minutes.</MudText>

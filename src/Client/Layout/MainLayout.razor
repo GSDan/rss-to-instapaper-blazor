@@ -1,27 +1,38 @@
 @inherits LayoutComponentBase
+@implements IDisposable
+@inject NavigationManager Navigation
+@inject IBrowserViewportService Viewport
 
 <MudLayout>
     <MudAppBar Elevation="1">
         <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start"
                        aria-label="Navigation menu" OnClick="() => _drawerOpen = !_drawerOpen" />
-        <MudText Typo="Typo.h6">RSS to Instapaper</MudText>
+        <MudText Typo="Typo.h6" Class="app-bar-title">RSS to Instapaper</MudText>
         <MudSpacer />
         <AuthorizeView>
             <Authorized>
-                <MudText Typo="Typo.body2" Class="mr-3 d-none d-sm-flex">Signed in as&nbsp;<strong>@context.User.Identity?.Name</strong></MudText>
+                <MudText Typo="Typo.body2" Class="mr-3 d-none d-sm-flex flex-shrink-0">Signed in as&nbsp;<strong>@context.User.Identity?.Name</strong></MudText>
                 <LogoutButton />
             </Authorized>
         </AuthorizeView>
     </MudAppBar>
 
     <MudDrawer @bind-Open="_drawerOpen" Elevation="1" Variant="DrawerVariant.Responsive" ClipMode="DrawerClipMode.Always">
+        <AuthorizeView>
+            <Authorized>
+                <div class="d-sm-none px-4 pt-4 pb-2 wrap-anywhere">
+                    <MudText Typo="Typo.body2" Color="Color.Secondary">Signed in as <strong>@context.User.Identity?.Name</strong></MudText>
+                </div>
+                <MudDivider Class="d-sm-none mb-1" />
+            </Authorized>
+        </AuthorizeView>
         <NavMenu />
     </MudDrawer>
 
     <MudMainContent>
         <RssToInstapaper.Client.Feeds.ToastHost />
 
-        <MudContainer MaxWidth="MaxWidth.Large" Class="py-4">
+        <MudContainer MaxWidth="MaxWidth.Large" Class="py-3 py-sm-4 px-3 px-sm-6">
             <AuthorizeView>
                 <InstapaperBanner />
             </AuthorizeView>
@@ -32,4 +43,18 @@
 
 @code {
     private bool _drawerOpen = true;
+
+    protected override void OnInitialized() => Navigation.LocationChanged += OnLocationChanged;
+
+    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>
+        _ = InvokeAsync(async () =>
+        {
+            if (_drawerOpen && await Viewport.GetCurrentBreakpointAsync() < Breakpoint.Md)
+            {
+                _drawerOpen = false;
+                StateHasChanged();
+            }
+        });
+
+    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
 }

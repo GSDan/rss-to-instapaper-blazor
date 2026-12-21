@@ -9,12 +9,13 @@
         <MudText Typo="Typo.h6" HtmlTag="h2">Edit feed</MudText>
     </TitleContent>
     <DialogContent>
+        <div class="dialog-scroll-content">
         <EditForm id="edit-feed-form" EditContext="_context" OnValidSubmit="SubmitAsync">
             <DataAnnotationsValidator />
 
             @foreach (var error in _generalErrors)
             {
-                <MudAlert Severity="Severity.Error" Class="mb-3" role="alert">@error</MudAlert>
+                <MudAlert Severity="Severity.Error" Class="mb-3 wrap-anywhere" role="alert">@error</MudAlert>
             }
 
             <MudTextField @bind-Value="_model.Title" For="() => _model.Title" Label="Title" Variant="Variant.Outlined"
@@ -29,24 +30,27 @@
             </MudSelect>
 
             <MudText Typo="Typo.subtitle2">What to send to Instapaper</MudText>
-            <MudRadioGroup T="bool" @bind-Value="_model.PreferFeedContent">
+            <MudRadioGroup T="bool" @bind-Value="_model.PreferFeedContent" Class="d-flex flex-column gap-1">
                 <MudRadio T="bool" Value="false" Color="Color.Primary">Send the URL only (Instapaper fetches the page)</MudRadio>
                 <MudRadio T="bool" Value="true" Color="Color.Primary">Push the article content from the feed</MudRadio>
             </MudRadioGroup>
             @if (_model.PreferFeedContent)
             {
-                <MudCheckBox T="bool" @bind-Value="_model.FallbackToUrlIfContentMissing" Color="Color.Primary" Dense="true">Fall back to URL scrape if full content is missing</MudCheckBox>
+                <MudCheckBox T="bool" @bind-Value="_model.FallbackToUrlIfContentMissing" Color="Color.Primary">Fall back to URL scrape if full content is missing</MudCheckBox>
             }
             @if (_model.PreferFeedContent != Feed.PreferFeedContent)
             {
                 <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block" role="status">This will only apply to articles synced from now on.</MudText>
             }
         </EditForm>
+        </div>
     </DialogContent>
     <DialogActions>
-        <MudButton Variant="Variant.Outlined" OnClick="Close" Disabled="_submitting">Cancel</MudButton>
-        <MudButton ButtonType="ButtonType.Submit" form="edit-feed-form" Variant="Variant.Filled" Color="Color.Primary"
-                   Disabled="_submitting">@(_submitting ? "Saving…" : "Save changes")</MudButton>
+        <div class="d-flex flex-wrap justify-end gap-2 pa-2 w-100">
+            <MudButton Variant="Variant.Outlined" OnClick="Close" Disabled="_submitting">Cancel</MudButton>
+            <MudButton ButtonType="ButtonType.Submit" form="edit-feed-form" Variant="Variant.Filled" Color="Color.Primary"
+                       Disabled="_submitting">@(_submitting ? "Saving…" : "Save changes")</MudButton>
+        </div>
     </DialogActions>
 </MudDialog>
 

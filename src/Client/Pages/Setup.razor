@@ -40,7 +40,7 @@ else if (_model is not null && _editContext is not null)
         <MudTextField @bind-Value="_model.ConfirmPassword" For="() => _model.ConfirmPassword" Label="Confirm password" Variant="Variant.Outlined"
                       InputType="InputType.Password" Class="mb-4" Disabled="_submitting" autocomplete="new-password" Immediate="true" />
 
-        <MudPaper Outlined="true" Class="pa-4 mb-4">
+        <MudPaper Outlined="true" Class="pa-3 pa-sm-4 mb-4">
             <MudSwitch @bind-Value="_model.ConfigureOAuth" Color="Color.Primary" Disabled="_submitting" Label="Instapaper OAuth app (optional)" />
 
             @if (!_model.ConfigureOAuth)
@@ -62,7 +62,7 @@ else if (_model is not null && _editContext is not null)
                 @if (_model.RedirectUriPreview is { } redirectUri)
                 {
                     <MudText Typo="Typo.caption" Color="Color.Secondary">Register this redirect URI in the Instapaper developer dashboard:</MudText>
-                    <MudText Typo="Typo.body2"><code style="user-select: all">@redirectUri</code></MudText>
+                    <MudText Typo="Typo.body2"><code class="wrap-anywhere" style="user-select: all">@redirectUri</code></MudText>
                 }
                 else
                 {

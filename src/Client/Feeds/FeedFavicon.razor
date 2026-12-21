@@ -3,13 +3,17 @@
 @* The server looks the icon up (by the feed's origin only) and returns 404 when the site has none; then nothing is shown. *@
 @if (_src is not null)
 {
-    <img src="@_src" width="20" height="20" alt="" style="flex-shrink: 0; border-radius: 4px" />
+    <img src="@_src" width="@Size" height="@Size" alt="" class="@CssClass" />
 }
 
 @code {
     [Parameter, EditorRequired] public Guid FeedId { get; set; }
+    [Parameter] public int Size { get; set; } = 20;
+    [Parameter] public string? Class { get; set; }
 
     private string? _src;
+
+    private string CssClass => string.IsNullOrWhiteSpace(Class) ? "feed-favicon" : $"feed-favicon {Class}";
 
     protected override async Task OnInitializedAsync()
     {

@@ -27,28 +27,31 @@ else if (_feed is null || _articles is null)
 }
 else
 {
-    <div class="d-flex align-center gap-2 mb-1">
-        <FeedFavicon FeedId="_feed.Id" />
-        <MudText Typo="Typo.h4" HtmlTag="h1">@_feed.Title</MudText>
-        <MudChip T="string" Size="Size.Small" Color="@HealthColor(_feed.HealthStatus)" Variant="Variant.Filled">@_feed.HealthStatus</MudChip>
-        <MudSpacer />
-        <SyncButton State="_feed.SyncState" Busy="_syncRequested" OnClick="RequestSyncAsync" />
-        <MudIconButton Icon="@Icons.Material.Filled.Edit" Variant="Variant.Outlined" Size="Size.Small"
-                       title="Edit feed" aria-label="Edit feed" OnClick="() => _showEdit = true" />
-        <MudIconButton Icon="@Icons.Material.Filled.DeleteForever" Variant="Variant.Filled" Color="Color.Error" Size="Size.Small"
-                       title="Delete feed" aria-label="Delete feed" OnClick="() => _confirmDelete = true" />
+    <div class="feed-detail-header mb-2">
+        <FeedFavicon FeedId="_feed.Id" Class="feed-detail-favicon" />
+        <MudText Typo="Typo.h4" HtmlTag="h1" Class="feed-detail-title">@_feed.Title</MudText>
+        <div class="feed-detail-controls">
+            <MudChip T="string" Size="Size.Small" Color="@HealthColor(_feed.HealthStatus)" Variant="Variant.Filled">@_feed.HealthStatus</MudChip>
+            <div class="feed-detail-actions">
+                <SyncButton State="_feed.SyncState" Busy="_syncRequested" OnClick="RequestSyncAsync" />
+                <MudIconButton Icon="@Icons.Material.Filled.Edit" Variant="Variant.Outlined" Size="Size.Medium"
+                               title="Edit feed" aria-label="Edit feed" OnClick="() => _showEdit = true" />
+                <MudIconButton Icon="@Icons.Material.Filled.DeleteForever" Variant="Variant.Filled" Color="Color.Error" Size="Size.Medium"
+                               title="Delete feed" aria-label="Delete feed" OnClick="() => _confirmDelete = true" />
+            </div>
+        </div>
     </div>
-    <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-1">@FeedUrlMask.Mask(_feed.FeedUrl)</MudText>
+    <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-1 wrap-anywhere">@FeedUrlMask.Mask(_feed.FeedUrl)</MudText>
     <MudText Typo="Typo.body2" Class="mb-3">
         @_feed.PushedArticlesCount of @_feed.TotalArticlesTracked articles synced
         &middot; Last poll: @if (_feed.LastPolledUtc is { } polled) { <RelativeTimeText Utc="polled" /> } else { <text>not yet</text> }
     </MudText>
     @if (_feed.LastErrorMessage is { } feedError)
     {
-        <MudText Typo="Typo.body2" Color="Color.Error" Class="mb-3">@feedError</MudText>
+        <MudText Typo="Typo.body2" Color="Color.Error" Class="mb-3 wrap-anywhere">@feedError</MudText>
     }
 
-    <MudSelect T="string" Label="Status" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 12rem" Class="mb-3"
+    <MudSelect T="string" Label="Status" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3 feed-status-filter"
                Value="_filter" ValueChanged="OnFilterChanged">
         @foreach (var option in Filters)
         {
@@ -67,7 +70,7 @@ else
     }
     else
     {
-        <MudTable T="FeedArticleDto" Items="_articles.Items" Hover="true" Elevation="1" Class="mb-3">
+        <MudTable T="FeedArticleDto" Items="_articles.Items" Hover="true" Breakpoint="Breakpoint.Sm" Elevation="1" Class="mb-3">
             <HeaderContent>
                 <MudTh>Published</MudTh>
                 <MudTh>Article</MudTh>
@@ -76,11 +79,11 @@ else
                 <MudTh></MudTh>
             </HeaderContent>
             <RowTemplate>
-                <MudTd DataLabel="Published" Style="white-space: nowrap"><RelativeTimeText Utc="context.PublishedUtc" /></MudTd>
-                <MudTd DataLabel="Article">
+                <MudTd DataLabel="Published" Class="nowrap-sm"><RelativeTimeText Utc="context.PublishedUtc" /></MudTd>
+                <MudTd DataLabel="Article" Class="wrap-anywhere">
                     @if (IsHttp(context.ArticleUrl))
                     {
-                        <MudLink Href="@context.ArticleUrl" Target="_blank" rel="noopener noreferrer">@Display(context)</MudLink>
+                        <MudLink Href="@context.ArticleUrl" Target="_blank" rel="noopener noreferrer" Class="wrap-anywhere">@Display(context)</MudLink>
                     }
                     else
                     {
@@ -96,15 +99,15 @@ else
                     }
                     @if (context.LastErrorMessage is { } error && (context.Status == "Pending" || context.Status == "Failed"))
                     {
-                        <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block">@error</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block wrap-anywhere">@error</MudText>
                     }
                 </MudTd>
-                <MudTd Style="text-align: end">
+                <MudTd DataLabel="Sync" Class="@(context.Status == "Pushed" ? "d-none d-sm-table-cell" : "feed-article-action-cell")">
                     @if (context.Status != "Pushed")
                     {
                         var syncing = _syncingArticles.Contains(context.Id);
                         var articleId = context.Id;
-                        <MudIconButton Icon="@Icons.Material.Filled.Sync" Color="Color.Info" Class="@(syncing ? "spin" : null)"
+                        <MudIconButton Icon="@Icons.Material.Filled.Sync" Color="Color.Info" Size="Size.Medium" Class="@(syncing ? "spin" : null)"
                                        title="Sync this article now" aria-label="Sync this article now"
                                        Disabled="syncing" OnClick="() => SyncArticleAsync(articleId)" />
                     }
@@ -112,9 +115,9 @@ else
             </RowTemplate>
         </MudTable>
 
-        <div class="d-flex justify-space-between align-center">
+        <div class="d-flex flex-column flex-sm-row justify-space-between align-center gap-2">
             <MudText Typo="Typo.body2" Color="Color.Secondary">@_articles.TotalCount article@(_articles.TotalCount == 1 ? "" : "s"), page @_articles.Page of @PageCount</MudText>
-            <MudPagination Count="PageCount" Selected="_articles.Page" SelectedChanged="GoToAsync" Size="Size.Small" />
+            <MudPagination Count="PageCount" Selected="_articles.Page" SelectedChanged="GoToAsync" Size="Size.Medium" BoundaryCount="1" MiddleCount="1" />
         </div>
     }
 }
@@ -136,8 +139,10 @@ else
         }
     </DialogContent>
     <DialogActions>
-        <MudButton Variant="Variant.Filled" Disabled="_deleting" OnClick="CancelDelete">Cancel</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="_deleting" OnClick="DeleteAsync">Delete</MudButton>
+        <div class="d-flex flex-wrap justify-end gap-2 pa-2 w-100">
+            <MudButton Variant="Variant.Outlined" Disabled="_deleting" OnClick="CancelDelete">Cancel</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="_deleting" OnClick="DeleteAsync">Delete</MudButton>
+        </div>
     </DialogActions>
 </MudDialog>
 

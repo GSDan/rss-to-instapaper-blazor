@@ -1,7 +1,7 @@
 @inject HttpClient Http
 @inject NavigationManager Navigation
 
-<MudButton Color="Color.Inherit" OnClick="LogoutAsync" Disabled="_busy">Sign out</MudButton>
+<MudButton Color="Color.Inherit" Class="flex-shrink-0" Style="white-space: nowrap" OnClick="LogoutAsync" Disabled="_busy">Sign out</MudButton>
 
 @code {
     private bool _busy;

@@ -23,9 +23,9 @@
         <MudText Typo="Typo.h6" HtmlTag="h2" id="invites-heading">Invite a user</MudText>
         <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">Each link works once and creates a regular (non-admin) account.</MudText>
 
-        <div class="d-flex flex-wrap align-end gap-2 mb-3">
+        <div class="d-flex flex-column flex-sm-row align-stretch align-sm-end gap-2 mb-3">
             <MudNumericField T="int" @bind-Value="_inviteDays" Label="Expires after (days)" Variant="Variant.Outlined"
-                             Min="CreateInviteRequest.MinDays" Max="CreateInviteRequest.MaxDays" Style="width: 12rem" />
+                             InputMode="InputMode.numeric" Min="CreateInviteRequest.MinDays" Max="CreateInviteRequest.MaxDays" Class="admin-invite-days" />
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="CreateInviteAsync" Disabled="_creatingInvite">
                 @(_creatingInvite ? "Generating…" : "Generate invite link")
             </MudButton>
@@ -43,10 +43,10 @@
                     Send this link to the new user. <strong>It is shown only once</strong> and expires
                     @_inviteExpires?.ToLocalTime().ToString("f", CultureInfo.CurrentCulture).
                 </MudText>
-                <div class="d-flex gap-2 align-center">
+                <div class="d-flex flex-column flex-sm-row gap-2 align-stretch align-sm-center">
                     <MudTextField T="string" Value="_inviteLink" ReadOnly="true" Variant="Variant.Outlined" Margin="Margin.Dense"
-                                  aria-label="Invite link" Style="font-family: monospace" />
-                    <MudButton Variant="Variant.Outlined" OnClick="CopyInviteAsync">@_copyLabel</MudButton>
+                                  FullWidth="true" Class="flex-grow-1" aria-label="Invite link" Style="font-family: monospace" />
+                    <MudButton Variant="Variant.Outlined" Class="flex-shrink-0" OnClick="CopyInviteAsync">@_copyLabel</MudButton>
                 </div>
             </MudAlert>
         }
@@ -64,7 +64,7 @@
         }
         else
         {
-            <MudTable T="AdminUserResponse" Items="_users" Dense="true" Elevation="0">
+            <MudTable T="AdminUserResponse" Items="_users" Dense="true" Breakpoint="Breakpoint.Sm" Elevation="0">
                 <HeaderContent>
                     <MudTh>Username</MudTh>
                     <MudTh>Role</MudTh>
@@ -73,7 +73,7 @@
                     <MudTh Style="text-align: end">Feeds</MudTh>
                 </HeaderContent>
                 <RowTemplate>
-                    <MudTd DataLabel="Username">@context.Username</MudTd>
+                    <MudTd DataLabel="Username" Class="wrap-anywhere">@context.Username</MudTd>
                     <MudTd DataLabel="Role">@context.Role</MudTd>
                     <MudTd DataLabel="Created">@context.CreatedUtc.ToLocalTime().ToString("d", CultureInfo.CurrentCulture)</MudTd>
                     <MudTd DataLabel="Instapaper">@(context.HasInstapaperCredentials ? "Connected" : "Not connected")</MudTd>
@@ -107,7 +107,7 @@
                     <MudAlert Severity="Severity.Error" Class="mb-3" role="alert">@error</MudAlert>
                 }
 
-                <div style="max-width: 36rem">
+                <div style="width: 100%; max-width: 36rem">
                     <MudTextField @bind-Value="_settingsModel.InstapaperClientId" For="() => _settingsModel.InstapaperClientId" Label="Client ID"
                                   Variant="Variant.Outlined" autocomplete="off" spellcheck="false" Disabled="_savingSettings" Class="mb-3" />
 
@@ -123,7 +123,7 @@
                         @if (_settingsModel.RedirectUriPreview is { } redirectUri)
                         {
                             <MudText Typo="Typo.caption" Color="Color.Secondary">Redirect URI to register with Instapaper:</MudText>
-                            <MudText Typo="Typo.body2"><code style="user-select: all">@redirectUri</code></MudText>
+                            <MudText Typo="Typo.body2"><code class="wrap-anywhere" style="user-select: all">@redirectUri</code></MudText>
                         }
                         else
                         {

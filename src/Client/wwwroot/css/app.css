@@ -6,7 +6,9 @@ h1:focus {
     cursor: pointer;
 }
 
-.feed-card:hover {
+.feed-card:hover,
+.feed-card:focus-within,
+.feed-card:active {
     outline: 1px solid var(--mud-palette-primary);
 }
 
@@ -15,12 +17,199 @@ h1:focus {
     text-decoration: none;
 }
 
-.feed-title-link:hover {
+.feed-title-link:hover,
+.feed-title-link:focus-visible {
     text-decoration: underline;
 }
 
 .min-w-0 {
     min-width: 0;
+}
+
+.wrap-anywhere {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+.app-bar-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.feed-favicon {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    border-radius: 4px;
+    object-fit: contain;
+}
+
+/* Dashboard card second row: URL on the left, status pill and sync action on the right. */
+.feed-card-meta-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.feed-card-url {
+    min-width: 0;
+    flex: 1 1 8rem;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+/* Feed detail header: mobile stacks centred favicon, full-width title, then status + actions row. */
+.feed-detail-header {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.feed-detail-favicon {
+    width: 44px;
+    height: 44px;
+    border-radius: 8px;
+    align-self: center;
+    margin-bottom: 0.25rem;
+}
+
+.feed-detail-title {
+    width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+.feed-detail-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    width: 100%;
+}
+
+.feed-detail-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-shrink: 0;
+}
+
+.feed-status-filter,
+.admin-invite-days {
+    width: 100%;
+}
+
+.feed-article-action-cell {
+    text-align: end;
+}
+
+.dialog-scroll-content {
+    max-height: 70dvh;
+    overflow-y: auto;
+}
+
+.mud-radio .mud-typography,
+.mud-checkbox .mud-typography {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+@media (min-width: 600px) {
+    .feed-detail-header {
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.75rem;
+    }
+
+    .feed-detail-favicon {
+        width: 24px;
+        height: 24px;
+        border-radius: 4px;
+        align-self: center;
+        margin-bottom: 0;
+    }
+
+    .feed-detail-title {
+        width: auto;
+        flex: 1 1 auto;
+    }
+
+    .feed-detail-controls {
+        width: auto;
+        flex-shrink: 0;
+        margin-left: auto;
+        justify-content: flex-end;
+        gap: 0.75rem;
+    }
+
+    .feed-status-filter {
+        max-width: 12rem;
+    }
+
+    .admin-invite-days {
+        width: 12rem;
+    }
+
+    .nowrap-sm {
+        white-space: nowrap;
+    }
+}
+
+@media (max-width: 599.95px) {
+    .mud-typography-h4 {
+        font-size: 1.625rem;
+        line-height: 1.25;
+    }
+
+    .mud-snackbar-location-bottom-right,
+    .mud-snackbar-location-bottom-left {
+        left: max(0.75rem, env(safe-area-inset-left));
+        right: max(0.75rem, env(safe-area-inset-right));
+        bottom: max(0.75rem, env(safe-area-inset-bottom));
+        max-width: calc(100vw - 1.5rem);
+    }
+
+    .mud-snackbar {
+        min-width: 0;
+        width: 100%;
+        max-width: 100%;
+    }
+}
+
+/* Touch targets >= 44x44 CSS px and >= 16 px input text on touch / smartphone viewports. */
+@media (pointer: coarse), (max-width: 599.95px) {
+    .mud-button-root.mud-button {
+        min-height: 44px;
+    }
+
+    .mud-icon-button {
+        min-width: 44px;
+        min-height: 44px;
+    }
+
+    .mud-nav-link {
+        min-height: 44px;
+        align-items: center;
+    }
+
+    .mud-pagination-item > .mud-button-root {
+        min-width: 44px;
+        min-height: 44px;
+    }
+
+    .mud-input-slot,
+    input,
+    select,
+    textarea {
+        font-size: 1rem;
+    }
 }
 
 .spin {
@@ -43,7 +232,7 @@ h1:focus {
     box-sizing: border-box;
     display: none;
     left: 0;
-    padding: 0.6rem 1.25rem 0.7rem 1.25rem;
+    padding: 0.6rem 2.5rem calc(0.7rem + env(safe-area-inset-bottom)) 1.25rem;
     position: fixed;
     width: 100%;
     z-index: 2000;

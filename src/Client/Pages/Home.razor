@@ -39,7 +39,7 @@ else if (_feeds.Count == 0)
 }
 else
 {
-    <div class="d-flex justify-space-between align-center mb-4">
+    <div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-4">
         <MudText Typo="Typo.h4" HtmlTag="h1">Dashboard</MudText>
         @if (CanAddFeeds)
         {
@@ -53,17 +53,19 @@ else
             <MudItem xs="12" lg="6" @key="feed.Id">
                 <MudCard Class="feed-card" Style="height: 100%" @onclick="() => Open(feed.Id)">
                     <MudCardContent>
-                        <div class="d-flex justify-space-between align-start gap-2">
-                            <div class="d-flex align-center gap-2 min-w-0">
-                                <FeedFavicon FeedId="feed.Id" />
-                                <MudText Typo="Typo.h6" HtmlTag="h2"><a href="feeds/@feed.Id" class="feed-title-link" @onclick:stopPropagation>@feed.Title</a></MudText>
-                            </div>
-                            <div class="d-flex align-center gap-2" @onclick:stopPropagation>
+                        <div class="d-flex align-center gap-2 mb-2 min-w-0">
+                            <FeedFavicon FeedId="feed.Id" />
+                            <MudText Typo="Typo.h6" HtmlTag="h2" Class="min-w-0 wrap-anywhere">
+                                <a href="feeds/@feed.Id" class="feed-title-link" @onclick:stopPropagation>@feed.Title</a>
+                            </MudText>
+                        </div>
+                        <div class="feed-card-meta-row mb-2">
+                            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="feed-card-url">@FeedUrlMask.Mask(feed.FeedUrl)</MudText>
+                            <div class="d-flex align-center gap-2 flex-shrink-0" @onclick:stopPropagation>
                                 <MudChip T="string" Size="Size.Small" Color="@HealthColor(feed.HealthStatus)" Variant="Variant.Filled">@feed.HealthStatus</MudChip>
                                 <SyncButton State="feed.SyncState" Busy="_requested.Contains(feed.Id)" OnClick="() => RequestSyncAsync(feed.Id)" />
                             </div>
                         </div>
-                        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-2">@FeedUrlMask.Mask(feed.FeedUrl)</MudText>
                         <MudText Typo="Typo.body2">
                             @feed.PushedArticlesCount of @feed.TotalArticlesTracked articles synced
                             <br />Last poll: @if (feed.LastPolledUtc is { } polled) { <RelativeTimeText Utc="polled" /> } else { <text>not yet</text> }
@@ -74,7 +76,7 @@ else
                         </MudText>
                         @if (feed.LastErrorMessage is { } error)
                         {
-                            <MudText Typo="Typo.body2" Color="Color.Error" Class="mt-2">@error</MudText>
+                            <MudText Typo="Typo.body2" Color="Color.Error" Class="mt-2 wrap-anywhere">@error</MudText>
                         }
                     </MudCardContent>
                 </MudCard>

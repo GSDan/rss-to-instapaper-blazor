@@ -4,7 +4,7 @@
 @* Persistent notice (specs/04 "App-wide Client Behaviour"): nothing is pushed until Instapaper is connected and unblocked. *@
 @if (Auth.CurrentUser is { } me && (!me.HasInstapaperCredentials || me.InstapaperBlockedReason is not null))
 {
-    <MudAlert Severity="@(me.HasInstapaperCredentials ? Severity.Error : Severity.Warning)" Class="mb-3" role="status">
+    <MudAlert Severity="@(me.HasInstapaperCredentials ? Severity.Error : Severity.Warning)" Class="mb-3 wrap-anywhere" role="status">
         @if (me.HasInstapaperCredentials)
         {
             <span>Instapaper pushes are paused (@me.InstapaperBlockedReason).</span>
