@@ -31,6 +31,8 @@ builder.Services.AddScoped(sp => new HttpClient(
 builder.Services.AddMudServices();
 builder.Services.AddScoped<ProvisioningState>();
 builder.Services.AddScoped<RssToInstapaper.Client.Feeds.ToastService>();
+builder.Services.AddSingleton(_ => new RssToInstapaper.Client.Feeds.RelativeTimeClock());
+builder.Services.AddHostedService(sp => sp.GetRequiredService<RssToInstapaper.Client.Feeds.RelativeTimeClock>());
 
 builder.Services.AddAuthorizationCore();
 builder.Services.AddCascadingAuthenticationState();

@@ -1,5 +1,14 @@
-<span title="@Utc.ToLocalTime().ToString("g")">@RelativeTime.Format(Utc, DateTime.UtcNow)</span>
+@inject RelativeTimeClock Clock
+@implements IDisposable
+
+<span title="@Utc.ToLocalTime().ToString("g")">@RelativeTime.Format(Utc, Clock.UtcNow)</span>
 
 @code {
     [Parameter, EditorRequired] public DateTime Utc { get; set; }
+
+    protected override void OnInitialized() => Clock.Tick += OnTick;
+
+    private void OnTick() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Clock.Tick -= OnTick;
 }

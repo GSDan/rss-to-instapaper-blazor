@@ -90,7 +90,7 @@ The client uses **MudBlazor** for all UI: `MudLayout`/`MudAppBar`/`MudDrawer` fo
   - `Warning` (Amber - indicating articles undergoing retry backoff)
   - `Error` (Red - consecutive poll failures or invalid credentials)
 - Quick Stats: Total items synced, last poll time, next scheduled poll.
-- Last and next poll are shown as informal relative times (`Feeds/RelativeTime.cs`: "2 hours ago", "in a few seconds"), with the exact local time as a tooltip on pointer devices; essential status information never relies on hover. A feed that is scheduled shows "in a few seconds" and one being read shows "syncing now". The text re-renders every 30 seconds.
+- Last and next poll are shown as informal relative times (`Feeds/RelativeTime.cs`: "2 hours ago", "in a few seconds"), with the exact local time as a tooltip on pointer devices; essential status information never relies on hover. A feed that is scheduled shows "in a few seconds" and one being read shows "syncing now". A shared client `IHostedService` (`Feeds/RelativeTimeClock`) ticks every 30 seconds so `RelativeTimeText` stays current across both the dashboard and feed detail views.
 - The feed site's favicon, if it has one, is shown to the left of the title (`Feeds/FeedFavicon.razor`, via `GET /api/feeds/{id}/favicon`). Nothing is shown when there is none.
 - Direct link to drill-down view (`/feeds/{id}`).
 - Manual sync button (`Feeds/SyncButton.razor`) using inlined Material Symbols icons in light blue: `sync` when idle (enabled), `hourglass_check` when a sync is scheduled (disabled), a spinning `progress_activity` while syncing (disabled). While any feed is not idle, the dashboard re-reads `GET /api/feeds` every 3 seconds so the buttons follow along.

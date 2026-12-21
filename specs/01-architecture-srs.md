@@ -5,7 +5,7 @@ The application is structured as a single-container, self-hosted appliance imple
 
 ```
 +-----------------------------------------------------------------------------------+
-| Host Container (Docker: mcr.microsoft.com/dotnet/aspnet:10.0)                     |
+| Host Container (Docker: mcr.microsoft.com/dotnet/aspnet:11.0)                     |
 |                                                                                   |
 |  +---------------------------+       +-----------------------------------------+  |
 |  | Blazor WebAssembly (WASM) | <---> | ASP.NET Core Host                       |  |
@@ -28,7 +28,7 @@ The application is structured as a single-container, self-hosted appliance imple
 ```
 
 ### Container & Filesystem Topography
-- **Container Base Image:** `mcr.microsoft.com/dotnet/aspnet:10.0` (Alpine or Chiseled Ubuntu).
+- **Container Base Image:** `mcr.microsoft.com/dotnet/aspnet:11.0` (Alpine or Chiseled Ubuntu).
 - **Mounted Volume Directory:** Single volume mount target at `/app/data`.
   - `/app/data/app.db`: SQLite database file (`PRAGMA journal_mode=WAL;`).
   - `/app/data/keys`: Ephemeral key repository used by `Microsoft.AspNetCore.DataProtection` to ensure encryption keys survive container destruction, recreation, and updates.

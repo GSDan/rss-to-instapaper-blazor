@@ -1,4 +1,4 @@
-FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
 
 # Restore first so the layer is cached until a project/package file changes
@@ -16,7 +16,7 @@ RUN dotnet publish src/Server/RssToInstapaper.Server.csproj -c Release --no-rest
 RUN dotnet publish src/Client/RssToInstapaper.Client.csproj -c Release --no-restore -o /client-out \
     && cp /client-out/wwwroot/index.html /out/wwwroot/index.html
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS final
 WORKDIR /app
 
 # curl is used by the compose healthcheck

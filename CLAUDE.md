@@ -4,7 +4,7 @@
 **RSS-to-Instapaper** is a self-hosted, multi-user .NET Blazor WebAssembly appliance designed for homelab/Docker deployments. It continuously monitors private/public RSS feeds and syncs articles to users' personal Instapaper accounts via the Instapaper API v2 (`https://www.instapaper.com/api/2/bookmarks`).
 
 ## Core Tech Stack
-- **Target Framework:** .NET 10 LTS (`net10.0`)
+- **Target Framework:** .NET 11 STS (`net11.0`)
 - **Frontend:** Blazor WebAssembly (hosted via ASP.NET Core Host / BFF pattern) with the MudBlazor component library (no Bootstrap; system fonts, no CDN assets)
 - **Backend / Host:** ASP.NET Core Minimal APIs & Background Workers
 - **Database / ORM:** SQLite with Entity Framework Core (WAL mode enabled)

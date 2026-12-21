@@ -101,26 +101,8 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        _ = KeepTimesCurrentAsync();
         await LoadAsync();
         StartRefreshing();
-    }
-
-    /// <summary>Re-renders now and then so "2 minutes ago" keeps moving even when nothing else changes.</summary>
-    private async Task KeepTimesCurrentAsync()
-    {
-        try
-        {
-            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
-            while (await timer.WaitForNextTickAsync(_disposed.Token))
-            {
-                await InvokeAsync(StateHasChanged);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // page left
-        }
     }
 
     public void Dispose()

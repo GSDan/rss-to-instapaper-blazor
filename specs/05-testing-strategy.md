@@ -110,6 +110,7 @@ UI logic is kept in plain classes so it can be unit-tested with the standard sta
 - **`ReturnUrlTests`:** open-redirect guard. Local paths are kept; absolute URLs, `//host`, `/\host`, control characters, non-rooted paths and `/login` fall back to `/`. Login URLs round-trip.
 - **`ApiAuthenticationStateProviderTests`:** builds the principal (name, role, user id) from `/me`; `401`/`428`/`5xx`/network failures mean anonymous; caches until `Refresh()`; a session-ended signal flips to anonymous without a server call.
 - **`SessionExpiryHandlerTests`:** a `401` from API calls ends the session, except from `/api/auth/login` and `/api/auth/me`; other statuses are ignored.
+- **`RelativeTimeClockTests`:** the client `IHostedService` ticks periodically, stops cleanly on shutdown, reads `UtcNow` from its `TimeProvider`, and rejects non-positive intervals.
 
 ### Module J: Authentication & Transport Security (WebApplicationFactory)
 - **Class:** `AuthEndpointsTests`

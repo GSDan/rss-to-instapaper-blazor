@@ -174,7 +174,7 @@
         {
             await InspectAsync(force: true);
         }
-        else if (_context.Validate())
+        else if (await _context.ValidateAsync())
         {
             await SubmitAsync();
         }

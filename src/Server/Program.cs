@@ -39,11 +39,6 @@ app.UseForwardedHeaders();
 
 app.UseMiddleware<SecurityHeadersMiddleware>();
 
-if (app.Environment.IsDevelopment())
-{
-    app.UseWebAssemblyDebugging();
-}
-
 // While unprovisioned, API routes other than /api/bootstrap/* return 428.
 app.UseMiddleware<ProvisioningGateMiddleware>();
 

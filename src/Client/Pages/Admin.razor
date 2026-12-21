@@ -217,8 +217,17 @@
 
     private async Task CopyInviteAsync()
     {
-        var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/clipboard.js");
-        var copied = await module.InvokeAsync<bool>("copyText", _inviteLink);
+        var copied = false;
+        try
+        {
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/clipboard.js");
+            copied = await module.InvokeAsync<bool>("copyText", _inviteLink);
+        }
+        catch (JSException)
+        {
+            copied = false;
+        }
+
         // The Clipboard API needs HTTPS (or localhost); over plain HTTP the field is selectable instead.
         _copyLabel = copied ? "Copied" : "Select & copy manually";
     }

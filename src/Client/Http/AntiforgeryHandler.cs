@@ -40,8 +40,15 @@ public sealed class AntiforgeryHandler(IJSRuntime js, Uri appBaseAddress) : Dele
 
     private async Task<string?> ReadTokenAsync(CancellationToken cancellationToken)
     {
-        _cookies ??= await js.InvokeAsync<IJSObjectReference>("import", cancellationToken, "./js/cookies.js");
-        return await _cookies.InvokeAsync<string?>("getCookie", cancellationToken, AntiforgeryContract.RequestTokenCookieName);
+        try
+        {
+            _cookies ??= await js.InvokeAsync<IJSObjectReference>("import", cancellationToken, "./js/cookies.js");
+            return await _cookies.InvokeAsync<string?>("getCookie", cancellationToken, AntiforgeryContract.RequestTokenCookieName);
+        }
+        catch (JSException)
+        {
+            return null;
+        }
     }
 
     private static bool IsMutating(HttpMethod method) =>

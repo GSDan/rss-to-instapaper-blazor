@@ -40,6 +40,9 @@
 </EditForm>
 
 @code {
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationStateTask { get; set; }
+
     [SupplyParameterFromQuery(Name = "returnUrl")]
     public string? ReturnUrlParameter { get; set; }
 
@@ -53,10 +56,13 @@
         _editContext = new EditContext(_model);
 
         // Already signed in (e.g. a bookmarked /login): carry straight on.
-        var state = await Auth.GetAuthenticationStateAsync();
-        if (state.User.Identity?.IsAuthenticated == true)
+        if (AuthenticationStateTask is not null)
         {
-            Navigation.NavigateTo(ReturnUrl.Sanitize(ReturnUrlParameter), replace: true);
+            var state = await AuthenticationStateTask;
+            if (state.User.Identity?.IsAuthenticated == true)
+            {
+                Navigation.NavigateTo(ReturnUrl.Sanitize(ReturnUrlParameter), replace: true);
+            }
         }
     }
 
