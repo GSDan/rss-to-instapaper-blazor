@@ -146,3 +146,20 @@ Verified via browser/DevTools device emulation (e.g. headless Chrome over CDP; n
 2. **Touch targets & spacing:** All interactive controls (buttons, icon buttons, nav links, drawer toggle, pagination items, dialog actions) meet the `>= 44 × 44 px` hit-area minimum with `>= 8 px` separation between adjacent actions.
 3. **Mouse- and hardware-keyboard-free flows:** Every core workflow (setup, login, add/inspect/edit/delete feed, manual feed & article sync, article filtering/pagination, Instapaper connect/disconnect/resume, invite creation/copy, password change, sign out) completes using touch/tap interactions and virtual input alone, with no hover-only errors or essential tooltips.
 4. **Adaptive layouts:** Navigation drawer starts closed as a temporary overlay on `< md` and closes after navigation; app bar stays single-row on `xs`; `FeedDetail` renders centred mobile headers and 3-row stacked article cards on `xs` (switching to 3-column horizontal cards on `sm+`) and `Admin` users switches to stacked labeled rows on smartphones; headers, inline control rows, and pagination wrap cleanly without cramped text or deformed controls.
+
+### Module M: Extensibility, Feed Limits, Pausing & Outbound Network Policy
+All core tests exercise extension seams with neutral configuration or test-only stub policies (never commercial/domain-specific concepts).
+- **Feed limits & pausing (`FeedLimitsTests`, `FeedEndpointsTests`, `FeedPollerTests`, `FeedPollingBackgroundServiceTests`):**
+  1. Default `ConfiguredFeedLimitsService` returns unlimited (`MaxActiveFeeds = null`, `15..1440`, `AllowManualSync = true`, `ManualSyncCooldown = null`), and binds `Feeds:Limits` configuration overrides cleanly (clamping invalid bounds).
+  2. `GET /api/auth/me` returns the caller's `feedLimits` from `IFeedLimitsService`.
+  3. `MaxActiveFeeds` enforcement: `POST /api/feeds` and `POST /api/feeds/inspect` return `409` (`urn:rss-to-instapaper:feed-limit`) once at capacity (without fetching on inspect); reviving a soft-deleted feed also checks `MaxActiveFeeds`; deleting or pausing a feed frees a slot.
+  4. `POST /api/feeds/{id}/pause` and `/resume`: pausing excludes the feed from `FeedPollingBackgroundService` polling and background pushes, keeps it visible and editable, and rejects `POST /api/feeds/{id}/sync` with `409`; resuming enforces `MaxActiveFeeds` (`409` when at capacity) and is idempotent when already active; cross-user pause/resume returns `404`.
+  5. `MinPollIntervalMinutes` / `MaxPollIntervalMinutes`: `POST /api/feeds` and `PUT /api/feeds/{id}` return `400` on `pollIntervalMinutes` outside the caller's bounds; `FeedPoller` clamps `NextPollUtc` scheduling when an existing feed's stored interval is shorter than the user's current `MinPollIntervalMinutes`.
+  6. Manual sync limits: `AllowManualSync == false` returns `403` (`urn:rss-to-instapaper:manual-sync-disabled`); `ManualSyncCooldown` returns `429` (`urn:rss-to-instapaper:manual-sync-cooldown` with `Retry-After`) when `LastPolledUtc` is within the cooldown window and succeeds once elapsed.
+- **Outbound network policy (`OutboundNetworkPolicyTests`):**
+  1. With `BlockPrivateNetworks == false` (default), loopback test servers remain reachable.
+  2. With `BlockPrivateNetworks == true`, private/loopback/link-local/CGNAT/ULA/IPv4-mapped-IPv6 addresses are rejected by the IP validator and `ConnectCallback`, surfacing as `FeedFetchException` in `FeedFetcher` and `null` in `FaviconService`.
+- **Client forms & limits (`AddFeedModelTests`, `EditFeedModelTests`):**
+  1. Poll interval options filter to `MinPollIntervalMinutes..MaxPollIntervalMinutes` and pick a valid default when `MinPollIntervalMinutes > 60`.
+  2. `EditFeedModel` clamps an out-of-range stored poll interval upward into the allowed range.
+- **Host composition smoke test:** a minimal host calling `AddRssToInstapaperCore`, overriding `IFeedLimitsService` via DI, and mapping an external non-`/api/*` endpoint verifies `TryAdd*` override precedence and confirms non-`/api/*` routes bypass `ApiAntiforgeryMiddleware` while `/api/*` routes remain protected.

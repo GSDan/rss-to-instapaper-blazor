@@ -30,6 +30,7 @@
 | NextPollUtc              |
 | HealthStatus             |
 | LastErrorMessage         |
+| IsPaused                 |
 +--------------------------+
           | 1
           |
@@ -143,6 +144,7 @@ public class FeedSubscription
     public FeedHealthStatus HealthStatus { get; set; } = FeedHealthStatus.Healthy; // derived, see 01 §4
     public string? LastErrorMessage { get; set; }
     public int ConsecutiveFailureCount { get; set; } = 0;
+    public bool IsPaused { get; set; } = false; // paused feeds are visible, excluded from polling/background pushes and from active-feed limits
     public DateTime? DeletedUtc { get; set; }  // soft delete: hidden (global query filter) and never polled; re-adding the same URL clears it
 
     public ICollection<FeedArticle> Articles { get; set; } = new List<FeedArticle>();

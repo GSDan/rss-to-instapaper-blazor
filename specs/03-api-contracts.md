@@ -69,7 +69,14 @@ Returns `401` (and clears the cookie) if the signed-in user no longer exists.
   "instapaperUsername": "reader@example.com", // null when not connected
   "instapaperConnectedUtc": "2026-11-11T12:00:00Z", // null when not connected
   "instapaperBlockedReason": null,            // e.g. "HTTP 401: Invalid token"
-  "instapaperOAuthAvailable": true            // Client ID/Secret + PublicBaseUrl configured
+  "instapaperOAuthAvailable": true,           // Client ID/Secret + PublicBaseUrl configured
+  "feedLimits": {                             // from IFeedLimitsService (07-extensibility.md §3)
+    "maxActiveFeeds": null,                   // null = unlimited
+    "minPollIntervalMinutes": 15,
+    "maxPollIntervalMinutes": 1440,
+    "allowManualSync": true,
+    "manualSyncCooldownSeconds": null
+  }
 }
 ```
 
@@ -231,6 +238,7 @@ Inspects an RSS URL in real time prior to creation.
   "warning": "This feed does not provide full HTML content in <content:encoded> nodes. Articles will be ingested as summaries unless URL fallback is enabled."
 }
 // 400 Bad Request (ValidationProblemDetails) for an invalid URL or backfill, or if the caller already has this feed (key `feedUrl`); nothing is fetched
+// 409 Conflict (ProblemDetails, type: "urn:rss-to-instapaper:feed-limit") if the caller is already at MaxActiveFeeds; nothing is fetched
 // 422 Unprocessable Entity if the URL can't be fetched or parsed: { "error": "…" }
 ```
 Duplicates are detected on the normalised URL (scheme and host case, default port and fragment are ignored; path and query, which may hold a private token, are compared exactly). Only the caller's own, non-deleted feeds count. Another user's feed with the same URL, or a feed the caller deleted, is not a duplicate.
@@ -252,7 +260,8 @@ Adds the feed and reads it straight away, before responding, so its articles can
   "backfillUnit": "Months"
 }
 // Response: 201 Created (Location: /api/feeds/{id}, body: FeedSummaryDto as in GET /api/feeds)
-//         | 400 Bad Request (validation, or a duplicate of one of the caller's feeds on key `feedUrl`; same rule as inspect)
+//         | 400 Bad Request (validation, pollIntervalMinutes outside user's allowed range, or a duplicate of one of the caller's feeds on key `feedUrl`; same rule as inspect)
+//         | 409 Conflict (ProblemDetails, type: "urn:rss-to-instapaper:feed-limit") if the caller is already at MaxActiveFeeds (checked for both new feeds and soft-delete revivals)
 ```
 
 ### `GET /api/feeds` [Authorize]
@@ -274,7 +283,9 @@ Returns only the caller's feeds.
     "nextPollUtc": "2026-11-11T17:30:00Z",
     "totalArticlesTracked": 18,
     "pushedArticlesCount": 17,
-    "failedArticlesCount": 1
+    "failedArticlesCount": 1,
+    "isPaused": false,
+    "syncState": "Idle"
   }
 ]
 ```
@@ -288,13 +299,22 @@ The favicon of the site that hosts the feed. Response: `200 OK` with the image (
 - The type is decided from the image bytes (PNG, ICO, GIF, JPEG, WebP, at most 128 KB). SVG and anything else is refused, since SVG could run script if opened directly. Results are cached per origin: 24 hours when found, 1 hour when not.
 
 ### `POST /api/feeds/{id}/sync` [Authorize]
-Schedules a manual sync: the feed becomes due, so the worker polls it at its next tick (within a minute). Does nothing while the feed is already syncing or already due. Response: `202 Accepted` with the `FeedSummaryDto` | `404`.
+Schedules a manual sync: the feed becomes due, so the worker polls it at its next tick (within a minute). Does nothing while the feed is already syncing or already due.
+- Returns `409 Conflict` (`{ "error": "…" }`) if the feed is paused.
+- Enforces the caller's `IFeedLimitsService` manual-sync policy (`07-extensibility.md` §3.3): returns `403 Forbidden` (`type: "urn:rss-to-instapaper:manual-sync-disabled"`) when manual sync is disabled, or `429 Too Many Requests` (`type: "urn:rss-to-instapaper:manual-sync-cooldown"`, with `Retry-After`) when `lastPolledUtc` is within `ManualSyncCooldown`.
+- Response: `202 Accepted` with the `FeedSummaryDto` | `403` | `404` | `409` | `429`.
+
+### `POST /api/feeds/{id}/pause` [Authorize]
+Pauses scheduled polling and background article pushes for the feed (`IsPaused = true`). Idempotent. Paused feeds remain visible and editable, and do not count toward `MaxActiveFeeds`. Response: `200 OK` (`FeedSummaryDto`) | `404`.
+
+### `POST /api/feeds/{id}/resume` [Authorize]
+Resumes a paused feed (`IsPaused = false`). Idempotent when already active. When paused and `MaxActiveFeeds` is set, atomically checks that the caller is below `MaxActiveFeeds`; otherwise returns `409 Conflict` (`ProblemDetails`, `type: "urn:rss-to-instapaper:feed-limit"`). Response: `200 OK` (`FeedSummaryDto`) | `404` | `409`.
 
 `FeedSummaryDto.syncState` (string): `Idle`, `Scheduled` (due at the next tick, whether from a manual sync or a new feed) or `Syncing` (tracked in memory by `FeedSyncTracker`). A feed stays `Syncing` for the whole tick (poll, article pushes and health refresh), so clients see the new timestamps, counts and health together once it returns to `Idle`.
 
 
 ### `PUT /api/feeds/{id}` [Authorize]
-Feed URL and backfill are immutable after creation. Changing `preferFeedContent` or `fallbackToUrlIfContentMissing` only affects articles ingested afterwards.
+Feed URL and backfill are immutable after creation. Changing `preferFeedContent` or `fallbackToUrlIfContentMissing` only affects articles ingested afterwards. `pollIntervalMinutes` must fall within the caller's `IFeedLimitsService` range (`MinPollIntervalMinutes..MaxPollIntervalMinutes`).
 ```json
 // Request
 {
@@ -309,7 +329,7 @@ Feed URL and backfill are immutable after creation. Changing `preferFeedContent`
 ### `DELETE /api/feeds/{id}` [Authorize]
 Soft-deletes the feed: `DeletedUtc` is set, so it is no longer polled, listed or readable (`404`). Its tracked articles are kept, and bookmarks already in Instapaper are untouched. Response: `204 No Content` | `404`.
 
-`POST /api/feeds` with the URL of a feed the caller deleted revives that record instead of creating one (same `id`, `201 Created`): title, interval and content options come from the request, health and errors are reset, it is read immediately and then becomes due for a sync, and its article history is kept so nothing is pushed twice. The original backfill cutoff is kept.
+`POST /api/feeds` with the URL of a feed the caller deleted revives that record instead of creating one (same `id`, `201 Created`): title, interval and content options come from the request, `isPaused` is cleared (`false`), health and errors are reset, it is read immediately and then becomes due for a sync, and its article history is kept so nothing is pushed twice. The original backfill cutoff is kept. Reviving counts toward `MaxActiveFeeds`.
 
 ### `GET /api/feeds/{id}/articles` [Authorize]
 ```json

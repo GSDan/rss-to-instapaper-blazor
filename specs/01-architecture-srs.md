@@ -1,7 +1,7 @@
 # 01 - System Requirements & Architectural Specification (SRS / SAD)
 
 ## 1. Architectural Overview & Hosting Constraints
-The application is structured as a single-container, self-hosted appliance implementing the **Backend-for-Frontend (BFF)** pattern. An ASP.NET Core host serves a Blazor WebAssembly (WASM) Single Page Application, exposes authenticated Minimal APIs, executes asynchronous background feed orchestration, and manages local persistence.
+The application is structured as a single-container, self-hosted appliance implementing the **Backend-for-Frontend (BFF)** pattern. An ASP.NET Core host serves a Blazor WebAssembly (WASM) Single Page Application, exposes authenticated Minimal APIs, executes asynchronous background feed orchestration, and manages local persistence. Its server and client internals are packaged as reusable libraries (`Server.Core` and `Client.Core`) with thin host entry points; see `07-extensibility.md` for composition hooks, feed limits, outbound network policies, and UI extension slots.
 
 ```
 +-----------------------------------------------------------------------------------+
@@ -126,10 +126,10 @@ The browser attaches the auth cookie automatically, so every state-changing requ
 
 ### Concurrency & Engine Lifecycle
 - Ingestion is implemented via a native `BackgroundService` (`FeedPollingBackgroundService`).
-- Uses internal `PeriodicTimer` (evaluating every 60 seconds) to query SQLite for active feeds where `NextPollUtc <= DateTime.UtcNow`.
+- Uses internal `PeriodicTimer` (evaluating every 60 seconds) to query SQLite for active (non-deleted, non-paused) feeds where `NextPollUtc <= DateTime.UtcNow`.
 - Feeds are dispatched across a bounded worker channel (`Channel<Guid>`) using `Parallel.ForEachAsync` (default concurrency: 4 workers). Each worker resolves its own scoped `AppDbContext`.
-- On the same tick, articles with `Status == Pending` and `NextRetryUtc <= DateTime.UtcNow` are pushed, independently of their feed's poll schedule.
-- After each poll, `NextPollUtc = now + PollIntervalMinutes`. Poll failures increment `ConsecutiveFailureCount`; a successful poll resets it.
+- On the same tick, articles belonging to active (non-paused) feeds with `Status == Pending` and `NextRetryUtc <= DateTime.UtcNow` are pushed, independently of their feed's poll schedule.
+- After each poll, `NextPollUtc = now + effectiveInterval`, where `effectiveInterval` clamps `PollIntervalMinutes` to the user's current `IFeedLimitsService` bounds (`07-extensibility.md` §3). Poll failures increment `ConsecutiveFailureCount`; a successful poll resets it.
 
 A newly added feed (`POST /api/feeds`) gets one immediate poll inside the request, so its articles are visible straight away. If that poll succeeds the feed is made due again, so the next tick pushes the pending articles to Instapaper and then schedules the following poll. The repeat read is harmless because items already stored are ignored. If the poll fails, the feed waits a full interval as for any failed poll.
 

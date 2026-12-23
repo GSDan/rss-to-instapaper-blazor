@@ -86,16 +86,18 @@ The client uses **MudBlazor** for all UI: `MudLayout`/`MudAppBar`/`MudDrawer` fo
   - In every failure case the password field is cleared.
 
 ### Main Feed Dashboard (`/`)
-- Shows user's active feeds with masked URLs for privacy.
+- Shows user's feeds (both active and paused) with masked URLs for privacy.
 - Status Badges:
   - `Healthy` (Green)
   - `Warning` (Amber - indicating articles undergoing retry backoff)
   - `Error` (Red - consecutive poll failures or invalid credentials)
+  - `Paused` (Neutral/outlined chip shown when `isPaused == true`; next poll displays "paused" and the manual sync button is disabled)
+- Active-feed limit indicator: when `Me.FeedLimits.MaxActiveFeeds` is non-null, displays the active count (e.g., `3 / 5 active feeds`) in the dashboard header alongside any host-provided `DashboardLimitNotice` slot (`07-extensibility.md` §5.2), and disables the **Add feed** button while at capacity. When `MaxActiveFeeds` is null (default), no limit counter is shown.
 - Quick Stats: Total items synced, last poll time, next scheduled poll.
 - Last and next poll are shown as informal relative times (`Feeds/RelativeTime.cs`: "2 hours ago", "in a few seconds"), with the exact local time as a tooltip on pointer devices; essential status information never relies on hover. A feed that is scheduled shows "in a few seconds" and one being read shows "syncing now". A shared client `IHostedService` (`Feeds/RelativeTimeClock`) ticks every 30 seconds so `RelativeTimeText` stays current across both the dashboard and feed detail views.
 - The feed site's favicon, if it has one, is shown to the left of the title (`Feeds/FeedFavicon.razor`, via `GET /api/feeds/{id}/favicon`). Nothing is shown when there is none.
 - Direct link to drill-down view (`/feeds/{id}`).
-- Manual sync button (`Feeds/SyncButton.razor`) using inlined Material Symbols icons in light blue: `sync` when idle (enabled), `hourglass_check` when a sync is scheduled (disabled), a spinning `progress_activity` while syncing (disabled). While any feed is not idle, the dashboard re-reads `GET /api/feeds` every 3 seconds so the buttons follow along.
+- Manual sync button (`Feeds/SyncButton.razor`) using inlined Material Symbols icons in light blue: `sync` when idle (enabled), `hourglass_check` when a sync is scheduled (disabled), a spinning `progress_activity` while syncing (disabled). Hidden or disabled when `Me.FeedLimits.AllowManualSync` is false, when the feed is paused, or while the feed is within `ManualSyncCooldownSeconds` of `LastPolledUtc`. While any feed is not idle, the dashboard re-reads `GET /api/feeds` every 3 seconds so the buttons follow along.
 - Responsive card layout: 1 column on smartphones/tablets (`xs`/`sm`/`md`), 2 columns on desktop (`lg+`). Uses the same rounded 3-part card styling as the Feed Detail page (`border-radius: 12px; overflow: hidden`): 3 stacked rows on mobile (`xs`: full-width flush cover image when `imageUrl` is present, bold title + masked URL/stats/errors in the middle, centred horizontal health status pill + sync button on the bottom) transitioning to 3 horizontal columns on `sm+` (flush cover image on the far left when present—or the crisp favicon beside the title when not—content in the middle, and a vertical stack of health status pill + sync button on the far right).
 
 ### Toasts
@@ -114,6 +116,9 @@ The client uses **MudBlazor** for all UI: `MudLayout`/`MudAppBar`/`MudDrawer` fo
   - Number input: `[ 5 ]`
   - Unit dropdown: `[ Days | Weeks | Months ]`
   - Reactive label: `Import last [ 5 ] [ Months ▾ ] (22 items found)`
+- Poll interval selector:
+  - Filters options to `Me.FeedLimits.MinPollIntervalMinutes..MaxPollIntervalMinutes` and defaults to `Math.Max(60, MinPollIntervalMinutes)`.
+  - When `MinPollIntervalMinutes > 15`, renders any host-provided `PollIntervalNotice` slot (`07-extensibility.md` §5.2) below the selector.
 - Content Mode Options:
   - Option 1: Send URL only (Instapaper scrapes webpage).
   - Option 2: Push article content directly from feed.
@@ -141,8 +146,8 @@ The client uses **MudBlazor** for all UI: `MudLayout`/`MudAppBar`/`MudDrawer` fo
 - On small (`xs`) screens, the feed header stacks into three clean bands: a slightly larger favicon centred at the top (when present), the centred feed title spanning the full page width beneath it, and the status pill together with the action buttons (`Feeds/SyncButton.razor`, Edit, Delete) on their own row below the title with touch-friendly target sizing and spacing. On wider screens (`sm+`), they align horizontally with clean wrapping. While the feed is not idle the page re-reads it every 3 seconds, and when the sync finishes it reloads the article list too.
 - Status filter (All / Pending / Pushed / Failed / Skipped) and pagination, both adapting cleanly on smartphone screens without horizontal overflow.
 - `Retrying (x/3)` is shown for `Pending` articles with `RetryCount > 0`, along with the next retry time.
-- Edit is an icon button (Material Symbols `edit`) in the header (`Feeds/EditFeedModal.razor`, `PUT /api/feeds/{id}`). The modal changes title, poll interval and content mode (plus the URL-fallback checkbox when pushing content). Changing the content mode shows "This will only apply to articles synced from now on." Server errors map onto the fields.
-- Delete: see below.
+- Edit is an icon button (Material Symbols `edit`) in the header (`Feeds/EditFeedModal.razor`, `PUT /api/feeds/{id}`). The modal changes title, poll interval and content mode (plus the URL-fallback checkbox when pushing content). Poll interval options respect `Me.FeedLimits` (clamping the selected default upward if the feed's stored interval is shorter than `MinPollIntervalMinutes`, and showing any `PollIntervalNotice` slot). Changing the content mode shows "This will only apply to articles synced from now on." Server errors map onto the fields.
+- Pause / Resume is an icon button (`pause_circle` / `play_circle`) in the header (`POST /api/feeds/{id}/pause` and `POST /api/feeds/{id}/resume`). Pausing shows the toast "Feed paused"; resuming shows "Feed resumed" (or an inline alert if `409` active-feed limit is reached).
 - Delete is a red icon button (Material Symbols `delete_forever`) in the header. It asks "Delete this feed? Any synced articles will remain in your Instapaper account." and, once confirmed, calls `DELETE /api/feeds/{id}` and returns to the dashboard.
 
 ### Personal Settings (`/settings`)
@@ -160,7 +165,7 @@ The client uses **MudBlazor** for all UI: `MudLayout`/`MudAppBar`/`MudDrawer` fo
 - **About card:** links to `/about` for source code and license information.
 
 ### About (`/about`)
-- `Pages/About.razor`, `[AllowAnonymous]`, reachable from `/settings`, the navigation drawer, and a subtle **About & License** link on `/login` (satisfying AGPL-3.0 §13 remote source availability even before sign-in). Shows a back button to `/settings` when signed in or `/login` when anonymous.
+- `Pages/About.razor`, `[AllowAnonymous]`, reachable from `/settings`, the navigation drawer, and a subtle **About & License** link on `/login` (satisfying AGPL-3.0 §13 remote source availability even before sign-in). Shows a back button to `/settings` when signed in or `/login` when anonymous. When a host registers `IClientUiExtensions.AboutPageOverride` (`07-extensibility.md` §5.2), renders that component instead of the default cards.
 - Summarises the project with the running application version (`AppVersion`, populated from `APP_VERSION` in Docker release builds), copyright notice (`Copyright © 2026 User-First Solutions`), and a direct link to the GitHub repository (`https://github.com/GSDan/rss-to-instapaper-blazor`).
 - Displays a concise summary of **GNU AGPL-3.0-or-later** (freedom to run/share/modify, network-interaction source disclosure requirement, no warranty) with links to `LICENSE.txt`, `THIRD-PARTY-NOTICES.md`, and the official GNU AGPL-3.0 text.
 
