@@ -44,3 +44,10 @@ Refer to the `specs/` directory for full Spec-Driven Development (SDD) documenta
 - [04. UI & UX (Blazor WASM)](specs/04-ui-ux-blazor.md)
 - [05. Testing Strategy & Unit Tests](specs/05-testing-strategy.md)
 - [06. Deployment & Docker](specs/06-deployment-docker.md)
+
+## License
+Copyright (C) 2026 User-First Solutions.
+
+This project is licensed under the **GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)** — see [LICENSE.txt](LICENSE.txt) for the full license text and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for third-party attributions.
+
+You may run, copy, modify, and distribute this software under the terms of the GNU AGPL v3.0, or (at your option) any later version. If you distribute copies or run a modified version accessible to users over a network, you must make the corresponding source code available under the same license. This software is provided as-is, without warranty of any kind.

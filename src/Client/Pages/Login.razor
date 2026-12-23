@@ -39,6 +39,11 @@
     </MudButton>
 </EditForm>
 
+<MudDivider Class="my-4" />
+<div class="d-flex justify-center">
+    <MudLink Href="about" Typo="Typo.body2" Color="Color.Secondary">About &amp; License</MudLink>
+</div>
+
 @code {
     [CascadingParameter]
     private Task<AuthenticationState>? AuthenticationStateTask { get; set; }

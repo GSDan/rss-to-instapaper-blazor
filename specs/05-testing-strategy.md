@@ -111,6 +111,7 @@ UI logic is kept in plain classes so it can be unit-tested with the standard sta
 - **`ApiAuthenticationStateProviderTests`:** builds the principal (name, role, user id) from `/me`; `401`/`428`/`5xx`/network failures mean anonymous; caches until `Refresh()`; a session-ended signal flips to anonymous without a server call.
 - **`SessionExpiryHandlerTests`:** a `401` from API calls ends the session, except from `/api/auth/login` and `/api/auth/me`; other statuses are ignored.
 - **`RelativeTimeClockTests`:** the client `IHostedService` ticks periodically, stops cleanly on shutdown, reads `UtcNow` from its `TimeProvider`, and rejects non-positive intervals.
+- **`AppVersionTests`:** `AppVersion.Format` strips `+sha` metadata from informational versions and falls back to the assembly version or `"dev"`.
 
 ### Module J: Authentication & Transport Security (WebApplicationFactory)
 - **Class:** `AuthEndpointsTests`
@@ -140,7 +141,7 @@ UI logic is kept in plain classes so it can be unit-tested with the standard sta
 - **Class:** `UserFormsTests` (client, Module I): `InviteLinks` round-trip and fragment-only parsing; `InviteLinkBuilder` prefers `PublicBaseUrl`; register, change-password and admin-settings form rules; `ServerValidation` field mapping and clear-on-edit.
 
 ### Module L: Responsive Layout & Touch Usability Verification
-Verified via browser/DevTools device emulation (e.g. headless Chrome over CDP; not yet automated in CI) against the rules in `04-ui-ux-blazor.md` §3 across smartphone portrait (`360×800` and `320×568`), smartphone landscape, tablet (`768×1024`), and desktop (`1280×800`) viewports on every route (`/setup`, `/login`, `/register`, `/`, `/feeds/{id}`, `/settings`, `/admin`) and open modal:
+Verified via browser/DevTools device emulation (e.g. headless Chrome over CDP; not yet automated in CI) against the rules in `04-ui-ux-blazor.md` §3 across smartphone portrait (`360×800` and `320×568`), smartphone landscape, tablet (`768×1024`), and desktop (`1280×800`) viewports on every route (`/setup`, `/login`, `/register`, `/`, `/feeds/{id}`, `/settings`, `/about`, `/admin`) and open modal:
 1. **No horizontal overflow:** `document.documentElement.scrollWidth <= window.innerWidth` on every route and open modal, including with long feed titles, masked URLs, redirect URIs, invite links, and error messages.
 2. **Touch targets & spacing:** All interactive controls (buttons, icon buttons, nav links, drawer toggle, pagination items, dialog actions) meet the `>= 44 × 44 px` hit-area minimum with `>= 8 px` separation between adjacent actions.
 3. **Mouse- and hardware-keyboard-free flows:** Every core workflow (setup, login, add/inspect/edit/delete feed, manual feed & article sync, article filtering/pagination, Instapaper connect/disconnect/resume, invite creation/copy, password change, sign out) completes using touch/tap interactions and virtual input alone, with no hover-only errors or essential tooltips.

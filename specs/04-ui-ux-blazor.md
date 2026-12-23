@@ -12,7 +12,8 @@ The client uses **MudBlazor** for all UI: `MudLayout`/`MudAppBar`/`MudDrawer` fo
 | `/login` | Anonymous | Cookie authentication form. |
 | `/register` | Anonymous | Invite token acceptance and user account registration. Opened via `/register#token=inv_…` (token in the fragment). |
 | `/` | Authorize | High-level feed dashboard showing cards with health status, statistics, and sync schedules. |
-| `/settings` | Authorize | Personal settings: Instapaper connection (OAuth connect or pasted token), password change. |
+| `/settings` | Authorize | Personal settings: Instapaper connection (OAuth connect or pasted token), password change, and link to About. |
+| `/about` | Anonymous | Project overview, version, copyright, GitHub source repository link, and GNU AGPL-3.0-or-later license summary. |
 | `/admin` | Authorize (Admin only) | Invite generation, user list, and global application configuration (Instapaper Client ID/Secret, Public Base URL). |
 | `/feeds/{id}` | Authorize | Feed drill-down: Single-column per-article card list, error messages, and manual sync action. |
 
@@ -46,7 +47,7 @@ The client uses **MudBlazor** for all UI: `MudLayout`/`MudAppBar`/`MudDrawer` fo
   - A `401` or `428` from `/me`, or a network failure, means anonymous.
   - The result is cached until `Refresh()`, which runs after login and setup, or until an API call reports `401`.
   - `CurrentUser` exposes the full `MeResponse`, e.g. for the Instapaper banner.
-- Pages are deny-by-default: `Pages/_Imports.razor` applies `[Authorize]`, and only `/setup`, `/login`, `/register` and the not-found page opt out with `[AllowAnonymous]`.
+- Pages are deny-by-default: `Pages/_Imports.razor` applies `[Authorize]`, and only `/setup`, `/login`, `/register`, `/about` and the not-found page opt out with `[AllowAnonymous]`.
 - `AuthorizeRouteView` handles access:
   - Anonymous users are sent to `/login?returnUrl=<current page>`.
   - Signed-in users without permission (e.g. non-admins on `/admin`) see a "Not allowed" message.
@@ -156,6 +157,12 @@ The client uses **MudBlazor** for all UI: `MudLayout`/`MudAppBar`/`MudDrawer` fo
   - Server errors are shown on their fields (`ServerValidation`); a wrong current password appears on the "Current password" input.
   - On success, a confirmation is shown and the form is cleared, so no passwords are kept in memory.
   - A note explains that other signed-in devices are signed out within a few minutes.
+- **About card:** links to `/about` for source code and license information.
+
+### About (`/about`)
+- `Pages/About.razor`, `[AllowAnonymous]`, reachable from `/settings`, the navigation drawer, and a subtle **About & License** link on `/login` (satisfying AGPL-3.0 §13 remote source availability even before sign-in). Shows a back button to `/settings` when signed in or `/login` when anonymous.
+- Summarises the project with the running application version (`AppVersion`, populated from `APP_VERSION` in Docker release builds), copyright notice (`Copyright © 2026 User-First Solutions`), and a direct link to the GitHub repository (`https://github.com/GSDan/rss-to-instapaper-blazor`).
+- Displays a concise summary of **GNU AGPL-3.0-or-later** (freedom to run/share/modify, network-interaction source disclosure requirement, no warranty) with links to `LICENSE.txt`, `THIRD-PARTY-NOTICES.md`, and the official GNU AGPL-3.0 text.
 
 ### Register (`/register`)
 - `Pages/Register.razor`, `CenteredLayout`, `[AllowAnonymous]`.
