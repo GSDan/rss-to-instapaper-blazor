@@ -119,6 +119,29 @@ public sealed class SetupModelTests
     public void PropertyForServerField_MapsServerErrorKeys(string serverField, string? expected) =>
         SetupModel.PropertyForServerField(serverField).Should().Be(expected);
 
+    [Theory]
+    [InlineData("", "Admin email is required.")]
+    [InlineData("not-an-email", "Enter a valid email address.")]
+    public void Validate_UseEmailLogin_RejectsInvalidAdminEmail(string input, string expectedMessage)
+    {
+        var model = new SetupModel { UseEmailLogin = true, AdminUsername = input, AdminPassword = "pw", ConfirmPassword = "pw" };
+
+        var result = Validate(model).Should().ContainSingle().Subject;
+        result.MemberNames.Should().Equal(nameof(SetupModel.AdminUsername));
+        result.ErrorMessage.Should().Be(expectedMessage);
+    }
+
+    [Fact]
+    public void Validate_UseEmailLogin_AcceptsValidAdminEmail()
+    {
+        var model = SetupModel.ForOrigin("https://rss.example.com", useEmailLogin: true);
+        model.AdminUsername = "admin@example.com";
+        model.AdminPassword = "pw";
+        model.ConfirmPassword = "pw";
+
+        Validate(model).Should().BeEmpty();
+    }
+
     private static SetupModel ValidWithOAuth(string? clientId, string? secret, string? url) => new()
     {
         AdminUsername = "admin",

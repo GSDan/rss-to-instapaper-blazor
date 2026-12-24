@@ -9,7 +9,10 @@ namespace RssToInstapaper.Client.Provisioning;
 /// </summary>
 public sealed class SetupModel
 {
-    [Required(ErrorMessage = "Admin username is required.")]
+    /// <summary>When true, validates <see cref="AdminUsername"/> as an email address.</summary>
+    public bool UseEmailLogin { get; set; }
+
+    [CustomValidation(typeof(SetupModel), nameof(ValidateAdminUsername))]
     [Display(Name = "Admin username")]
     public string AdminUsername { get; set; } = string.Empty;
 
@@ -37,7 +40,8 @@ public sealed class SetupModel
     public string? PublicBaseUrl { get; set; }
 
     /// <summary>Starts with the public base URL pre-filled from the browser's origin, as the spec requires.</summary>
-    public static SetupModel ForOrigin(string baseUri) => new() { PublicBaseUrl = baseUri.TrimEnd('/') };
+    public static SetupModel ForOrigin(string baseUri, bool useEmailLogin = false) =>
+        new() { PublicBaseUrl = baseUri.TrimEnd('/'), UseEmailLogin = useEmailLogin };
 
     /// <summary>
     /// The redirect URI to register in the Instapaper developer dashboard, previewed from the current input
@@ -54,6 +58,22 @@ public sealed class SetupModel
         InstapaperClientSecret = ConfigureOAuth ? NullIfBlank(InstapaperClientSecret) : null,
         PublicBaseUrl = ConfigureOAuth ? NullIfBlank(PublicBaseUrl) : null,
     };
+
+    public static ValidationResult? ValidateAdminUsername(string? value, ValidationContext context)
+    {
+        var useEmail = context.ObjectInstance is SetupModel { UseEmailLogin: true };
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return Error(useEmail ? "Admin email is required." : "Admin username is required.", context);
+        }
+
+        if (useEmail && !new EmailAddressAttribute().IsValid(value.Trim()))
+        {
+            return Error("Enter a valid email address.", context);
+        }
+
+        return ValidationResult.Success;
+    }
 
     public static ValidationResult? ValidateClientId(string? value, ValidationContext context) =>
         context.ObjectInstance is SetupModel { ConfigureOAuth: true } model

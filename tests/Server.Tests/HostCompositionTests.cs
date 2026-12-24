@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -43,7 +43,15 @@ public sealed class HostCompositionTests : IAsyncLifetime
 
         // Register a custom policy BEFORE AddRssToInstapaperCore to prove TryAdd* preserves host overrides.
         builder.Services.AddScoped<IFeedLimitsService, CustomFeedLimitsService>();
-        builder.Services.AddRssToInstapaperCore(builder.Configuration, builder.Environment);
+        builder.Services.AddRssToInstapaperCore(builder.Configuration, builder.Environment, options =>
+        {
+            options.ConfigureAuth = auth =>
+            {
+                auth.AllowEmailLogin = true;
+                auth.RequireUniqueEmail = true;
+            };
+            options.ConfigureIdentity = identity => identity.AddDefaultTokenProviders();
+        });
 
         builder.Services.RemoveAll<IHostedService>();
         builder.Services.RemoveAll<IDbContextOptionsConfiguration<AppDbContext>>();
@@ -101,6 +109,19 @@ public sealed class HostCompositionTests : IAsyncLifetime
 
         var apiWithoutToken = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest { Username = "u", Password = "p" });
         apiWithoutToken.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await apiWithoutToken.Content.ReadFromJsonAsync<ProblemDetails>())!.Type.Should().Be(AntiforgeryContract.ProblemType);
+        (await apiWithoutToken.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ProblemDetails>())!.Type.Should().Be(AntiforgeryContract.ProblemType);
+    }
+
+    [Fact]
+    public async Task ConfigureIdentity_IsInvokedDuringCoreRegistration_AndAllowsTokenProviders()
+    {
+        await using var scope = _app.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = new ApplicationUser { UserName = "reset@example.com", Email = "reset@example.com" };
+        (await users.CreateAsync(user, "Correct-Horse-9")).Succeeded.Should().BeTrue();
+
+        var token = await users.GeneratePasswordResetTokenAsync(user);
+
+        token.Should().NotBeNullOrWhiteSpace();
     }
 }

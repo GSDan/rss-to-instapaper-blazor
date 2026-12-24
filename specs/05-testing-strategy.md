@@ -163,3 +163,9 @@ All core tests exercise extension seams with neutral configuration or test-only 
   1. Poll interval options filter to `MinPollIntervalMinutes..MaxPollIntervalMinutes` and pick a valid default when `MinPollIntervalMinutes > 60`.
   2. `EditFeedModel` clamps an out-of-range stored poll interval upward into the allowed range.
 - **Host composition smoke test:** a minimal host calling `AddRssToInstapaperCore`, overriding `IFeedLimitsService` via DI, and mapping an external non-`/api/*` endpoint verifies `TryAdd*` override precedence and confirms non-`/api/*` routes bypass `ApiAntiforgeryMiddleware` while `/api/*` routes remain protected.
+- **Authentication, display name & UI extension seams (`AuthExtensibilityTests`, `ClientUiExtensionsTests`, `SetupModelTests`, `UserFormsTests`):**
+  1. Default `AllowEmailLogin == false`: email login returns `401`, username login succeeds, and `GET /api/auth/me` returns `displayName: null`.
+  2. `AllowEmailLogin == true`: login resolves by email (case-insensitive) and falls back to username; unknown email, wrong password, and locked account return identical `401` ProblemDetails; bootstrap with an email identifier populates `Email` and sets `EmailConfirmed = true`; invite registration with an email identifier populates `Email`; `RequireUniqueEmail == true` rejects duplicate emails.
+  3. `IUserDisplayNameProvider`: default returns `null`; custom DI override populates `MeResponse.DisplayName` (trimmed; whitespace-only becomes `null`).
+  4. `ConfigureIdentity` callback is invoked during `AddRssToInstapaperCore` (e.g., adding default token providers and generating a reset token).
+  5. `EmptyClientUiExtensions` defaults (`UseEmailLogin == false`, all `Type?` slots `null`), and `SetupModel`/`RegisterModel` validate email identifiers when `UseEmailLogin == true`.

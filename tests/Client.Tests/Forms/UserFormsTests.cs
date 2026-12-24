@@ -52,6 +52,26 @@ public sealed class UserFormsTests
         model.ToRequest("inv_x").Should().BeEquivalentTo(new RegisterRequest { InviteToken = "inv_x", Username = "newuser", Password = "pw" });
     }
 
+    [Theory]
+    [InlineData("", "Email is required.")]
+    [InlineData("not-an-email", "Enter a valid email address.")]
+    public void RegisterModel_UseEmailLogin_RejectsInvalidEmail(string input, string expectedMessage)
+    {
+        var model = new RegisterModel { UseEmailLogin = true, Username = input, Password = "pw", ConfirmPassword = "pw" };
+
+        var result = Validate(model).Should().ContainSingle().Subject;
+        result.MemberNames.Should().Equal(nameof(RegisterModel.Username));
+        result.ErrorMessage.Should().Be(expectedMessage);
+    }
+
+    [Fact]
+    public void RegisterModel_UseEmailLogin_AcceptsValidEmail()
+    {
+        var model = new RegisterModel { UseEmailLogin = true, Username = "user@example.com", Password = "pw", ConfirmPassword = "pw" };
+
+        Validate(model).Should().BeEmpty();
+    }
+
     [Fact]
     public void ChangePasswordModel_RequiresAllFieldsAndAMatchingConfirmation()
     {

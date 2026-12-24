@@ -36,8 +36,8 @@ public static IServiceCollection AddRssToInstapaperCore(
     Action<RssToInstapaperCoreOptions>? configure = null);
 ```
 
-- Replaceable core policies (`IFeedLimitsService`, `ISystemStateService`, `TimeProvider`) are registered with **`TryAdd*`** so a host can register its own implementation either before calling `AddRssToInstapaperCore` or by replacing the registration afterwards.
-- `RssToInstapaperCoreOptions` exposes optional hooks for configuring outbound HTTP clients (see §4).
+- Replaceable core policies (`IFeedLimitsService`, `IUserDisplayNameProvider`, `ISystemStateService`, `TimeProvider`) are registered with **`TryAdd*`** so a host can register its own implementation either before calling `AddRssToInstapaperCore` or by replacing the registration afterwards.
+- `RssToInstapaperCoreOptions` exposes optional hooks for authentication/Identity composition (see §2.3) and configuring outbound HTTP clients (see §4).
 - Configures `HttpJsonOptions` (camelCase + `JsonStringEnumConverter`), ProblemDetails, health checks, Identity, Data Protection, anti-forgery, rate limiting, reverse proxy headers, feeds, and background ingestion.
 
 ### 2.2 Middleware & Endpoint Mapping
@@ -54,6 +54,45 @@ To let a host insert additional endpoints, migrations, or health checks without 
 - `ApiAntiforgeryMiddleware` validates `X-XSRF-TOKEN` on every unsafe (`POST`/`PUT`/`PATCH`/`DELETE`) request under `/api/*`, with no per-endpoint exemptions (`01-architecture-srs.md` §2).
 - Custom browser-called API endpoints under `/api/*` automatically inherit this protection (plus the deny-by-default authorization fallback policy).
 - Custom machine-to-machine callbacks (such as signed third-party webhooks that cannot carry browser CSRF cookies) must be mounted **outside `/api/*`** (e.g., `/webhooks/*`) with `.AllowAnonymous()` and their own cryptographic signature verification.
+
+### 2.3 Authentication & User Display Name Seams
+`AppDbContext` inherits ASP.NET Core Identity's `IdentityUser<Guid>`, which already includes `Email`, `NormalizedEmail`, and `EmailConfirmed` columns. No schema changes or extra EF Core migrations are required.
+
+**`AuthOptions` (`Security:Auth`):**
+```csharp
+namespace RssToInstapaper.Server.Identity;
+
+public sealed class AuthOptions
+{
+    public const string SectionName = "Security:Auth";
+
+    /// <summary>When true, login resolves users by email first and falls back to username; bootstrap and invite registration populate Email for valid email identifiers.</summary>
+    public bool AllowEmailLogin { get; set; } = false;
+
+    /// <summary>Forwarded to IdentityOptions.User.RequireUniqueEmail.</summary>
+    public bool RequireUniqueEmail { get; set; } = false;
+}
+```
+- `RssToInstapaperCoreOptions` exposes:
+  - `public Action<AuthOptions>? ConfigureAuth { get; set; }`
+  - `public Action<IdentityBuilder>? ConfigureIdentity { get; set; }` — invoked on the `IdentityBuilder` returned after `.AddEntityFrameworkStores<AppDbContext>().AddSignInManager().AddClaimsPrincipalFactory<AppUserClaimsPrincipalFactory>()`, allowing a custom host to attach token providers (e.g. `.AddDefaultTokenProviders()`) or customize Identity cleanly.
+- When `AllowEmailLogin == true`:
+  - `POST /api/auth/login` resolves the user with `FindByEmailAsync(identifier)` first and falls back to `FindByNameAsync(identifier)`, preserving constant-time dummy PBKDF2 hashing and identical `401` anti-enumeration responses.
+  - `POST /api/bootstrap` populates `Email` alongside `UserName` and sets `EmailConfirmed = true` when the submitted identifier is a valid email address, so a host enforcing confirmed email never locks out the initial admin.
+  - `POST /api/auth/register-with-token` populates `Email` alongside `UserName` when the submitted identifier is a valid email address.
+- When `AllowEmailLogin == false` (default), login resolves by `FindByNameAsync` only and bootstrap/invite registration leaves `Email` untouched.
+
+**`IUserDisplayNameProvider`:**
+```csharp
+namespace RssToInstapaper.Server.Identity;
+
+public interface IUserDisplayNameProvider
+{
+    Task<string?> GetDisplayNameAsync(Guid userId, CancellationToken ct);
+}
+```
+- Default `NullUserDisplayNameProvider` returns `null` (registered via `TryAddScoped`).
+- `GET /api/auth/me` populates `MeResponse.DisplayName` (trimmed; blank becomes `null`). The client renders `DisplayName` when present, falling back to the Identity username.
 
 ---
 
@@ -187,14 +226,18 @@ public static IServiceCollection AddRssToInstapaperClient(
 - `App.razor` in `Client.Core` accepts `[Parameter] public IEnumerable<Assembly>? AdditionalAssemblies { get; set; }` and forwards it to `<Router AppAssembly="@typeof(App).Assembly" AdditionalAssemblies="AdditionalAssemblies">`, allowing host projects to add routes (e.g., extra settings or management pages) without modifying `Client.Core`.
 
 ### 5.2 UI Extension Slots (`IClientUiExtensions`)
-Each slot is a nullable Razor component `Type` rendered via `<DynamicComponent Type="..." />` only when non-null. In the self-hosted client, every property returns `null` and renders nothing.
+Each `Type?` slot is a nullable Razor component type rendered via `<DynamicComponent Type="..." />` only when non-null. In the self-hosted client, `UseEmailLogin` is `false` and every `Type?` property returns `null`.
 
 | Property | Host Location | Purpose |
 |---|---|---|
-| `NavMenuExtra` | `NavMenu.razor` (inside `<AuthorizeView>`) | Extra navigation links for signed-in users. |
-| `SettingsExtra` | `Settings.razor` (above or below existing cards) | Additional personal settings card(s). |
-| `DashboardLimitNotice` | `Home.razor` (shown when `MaxActiveFeeds` is configured) | Contextual banner/action next to or below the active-feed limit indicator. |
-| `PollIntervalNotice` | `AddFeedModal.razor` & `EditFeedModal.razor` (shown when `MinPollIntervalMinutes > 15`) | Contextual helper/action beneath the poll interval selector explaining why faster intervals are unavailable. |
-| `LoginFooterExtra` | `Login.razor` (below the login form) | Extra links/actions on the sign-in screen. |
-| `AdminExtra` | `Admin.razor` (below existing admin sections) | Additional admin management card(s). |
-| `AboutPageOverride` | `About.razor` (replaces default body when non-null) | Allows a custom host to supply its own About/legal/attribution view at `/about` without causing a duplicate `@page "/about"` route conflict. |
+| `UseEmailLogin` (`bool`) | `Login.razor`, `Setup.razor`, `Register.razor` | When `true`, labels identifier fields `"Email"` with `InputType.Email`, `InputMode.email`, `autocomplete="email"`, and email-appropriate validation/error text while keeping existing JSON contract property names unchanged. |
+| `MainBannerExtra` (`Type?`) | `MainLayout.razor` (inside `<AuthorizeView>`, adjacent to `<InstapaperBanner />`) | Global banner shown across signed-in pages. |
+| `NavMenuExtra` (`Type?`) | `NavMenu.razor` (inside `<AuthorizeView>`) | Extra navigation links for signed-in users. |
+| `SettingsExtra` (`Type?`) | `Settings.razor` (above or below existing cards) | Additional personal settings card(s). |
+| `DashboardLimitNotice` (`Type?`) | `Home.razor` (shown when `MaxActiveFeeds` is configured) | Contextual banner/action next to or below the active-feed limit indicator. |
+| `FeedCardStatusExtra` (`Type?`) | `Home.razor` (inside each feed card) | Per-feed contextual status/notice rendered with `Parameters = new Dictionary<string, object> { ["Feed"] = feed }`. |
+| `PollIntervalNotice` (`Type?`) | `AddFeedModal.razor` & `EditFeedModal.razor` (shown when `MinPollIntervalMinutes > 15`) | Contextual helper/action beneath the poll interval selector explaining why faster intervals are unavailable. |
+| `LoginFooterExtra` (`Type?`) | `Login.razor` (below the login form) | Extra links/actions on the sign-in screen. |
+| `AdminUsersSectionOverride` (`Type?`) | `Admin.razor` (replaces default Users card) | Replaces the default Users card and skips calling `GET /api/admin/users`. |
+| `AdminExtra` (`Type?`) | `Admin.razor` (below existing admin sections) | Additional admin management card(s). |
+| `AboutPageOverride` (`Type?`) | `About.razor` (replaces default body when non-null) | Allows a custom host to supply its own About/legal/attribution view at `/about` without causing a duplicate `@page "/about"` route conflict. |

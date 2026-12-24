@@ -12,6 +12,16 @@ h1:focus {
     outline: 1px solid var(--mud-palette-primary);
 }
 
+.mud-card.feed-card-paused {
+    border-left: 4px solid var(--mud-palette-warning);
+    background-color: var(--mud-palette-background-gray);
+}
+
+.feed-card-paused .article-card-media,
+.feed-card-paused .article-card-title {
+    opacity: 0.72;
+}
+
 .feed-title-link {
     color: inherit;
     text-decoration: none;

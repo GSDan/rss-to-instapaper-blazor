@@ -39,6 +39,8 @@ None are needed for the standard setup: a reverse proxy on the same Docker netwo
 | `ReverseProxy__TrustedNetworks__0`, `__1`, … | `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7` (+ loopback, always) | CIDR ranges whose `X-Forwarded-*` headers are trusted. Setting any entry replaces the defaults. Narrow it to the proxy's address or network if untrusted clients can reach port 8080 directly. |
 | `Security__AuthRateLimit__PermitLimit` | `10` | Login, bootstrap and registration attempts allowed per client IP per window. |
 | `Security__AuthRateLimit__Window` | `00:01:00` | Length of the rate-limit window. |
+| `Security__Auth__AllowEmailLogin` | `false` | When `true`, login resolves by email first then username, and bootstrap/invite registration populate `Email` for valid email identifiers (`07-extensibility.md` §2.3). |
+| `Security__Auth__RequireUniqueEmail` | `false` | When `true`, enforces unique emails via ASP.NET Core Identity. |
 | `Feeds__Limits__MaxActiveFeeds` | *(unset / unlimited)* | Optional cap on non-paused feeds per user (see `07-extensibility.md` §3). |
 | `Feeds__Limits__MinPollIntervalMinutes` | `15` | Shortest poll interval users may choose (`15..1440`). |
 | `Feeds__Limits__MaxPollIntervalMinutes` | `1440` | Longest poll interval users may choose (`15..1440`). |

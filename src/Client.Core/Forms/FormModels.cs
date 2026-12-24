@@ -13,7 +13,10 @@ public sealed class RegisterModel
         // "inviteToken" deliberately unmapped: there is no input for it, so it is shown as a general alert.
     };
 
-    [Required(ErrorMessage = "Username is required.")]
+    /// <summary>When true, validates <see cref="Username"/> as an email address.</summary>
+    public bool UseEmailLogin { get; set; }
+
+    [CustomValidation(typeof(RegisterModel), nameof(ValidateUsername))]
     public string Username { get; set; } = string.Empty;
 
     [Required(ErrorMessage = "Password is required.")]
@@ -21,6 +24,23 @@ public sealed class RegisterModel
 
     [Compare(nameof(Password), ErrorMessage = "Passwords do not match.")]
     public string ConfirmPassword { get; set; } = string.Empty;
+
+    public static ValidationResult? ValidateUsername(string? value, ValidationContext context)
+    {
+        var useEmail = context.ObjectInstance is RegisterModel { UseEmailLogin: true };
+        var member = context.MemberName is { } m ? new[] { m } : [];
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return new ValidationResult(useEmail ? "Email is required." : "Username is required.", member);
+        }
+
+        if (useEmail && !new EmailAddressAttribute().IsValid(value.Trim()))
+        {
+            return new ValidationResult("Enter a valid email address.", member);
+        }
+
+        return ValidationResult.Success;
+    }
 
     public RegisterRequest ToRequest(string inviteToken) =>
         new() { InviteToken = inviteToken, Username = Username.Trim(), Password = Password };

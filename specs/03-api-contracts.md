@@ -41,7 +41,7 @@ Provisions the initial instance. Active only when `AppSettings.IsProvisioned == 
 ```
 
 ### `POST /api/auth/login` [Anonymous] [RateLimited]
-Signs in with a persistent cookie (14-day sliding expiry). The username is trimmed; the password is used verbatim.
+Signs in with a persistent cookie (14-day sliding expiry). The username is trimmed; the password is used verbatim. When `Security:Auth:AllowEmailLogin` is `true`, `username` accepts an email address or username (`07-extensibility.md` §2.3).
 ```json
 // Request
 {
@@ -64,6 +64,7 @@ Returns `401` (and clears the cookie) if the signed-in user no longer exists.
 {
   "userId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
   "username": "dan",
+  "displayName": null,                        // optional; from IUserDisplayNameProvider (07-extensibility.md §2.3)
   "role": "Admin",
   "hasInstapaperCredentials": true,
   "instapaperUsername": "reader@example.com", // null when not connected

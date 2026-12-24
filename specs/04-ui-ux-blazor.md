@@ -64,16 +64,16 @@ The client uses **MudBlazor** for all UI: `MudLayout`/`MudAppBar`/`MudDrawer` fo
   - `SessionExpiryHandler` (after `AntiforgeryHandler` in the HttpClient pipeline) turns a `401` from any API call into "session ended", via the `AuthSession` signal.
   - The auth state flips to anonymous and the route view redirects to `/login?returnUrl=…`.
   - `401`s from `/api/auth/login` (wrong credentials) and `/api/auth/me` (not signed in) are excluded.
-- The signed-in username and a **Sign out** button are shown in the top bar on `sm+` viewports; on narrow (`xs`) smartphone viewports the signed-in username is moved out of the top bar (into the navigation drawer) so the menu toggle, app title and **Sign out** button remain uncluttered on a single row. Sign out:
+- The signed-in name (`Auth.CurrentUser?.DisplayName` when provided, falling back to the Identity username; `07-extensibility.md` §2.3) and a **Sign out** button are shown in the top bar on `sm+` viewports; on narrow (`xs`) smartphone viewports the signed-in name is moved out of the top bar (into the navigation drawer) so the menu toggle, app title and **Sign out** button remain uncluttered on a single row. Sign out:
   - calls `POST /api/auth/logout`, then
   - does a **full page reload** to `/login`, which discards everything the previous session left in client memory.
 - The navigation drawer uses `DrawerVariant.Responsive` (docked on desktop, collapsible temporary overlay on mobile/tablet that starts closed and closes after navigation).
 - **Plain-HTTP LAN boot compatibility:** `wwwroot/js/crypto-shim.js` (loaded before `blazor.webassembly.js` in `wwwroot/index.html`) defines a minimal `crypto.subtle` (`SHA-256` `digest` only) fallback when `globalThis.crypto.subtle` is absent on non-HTTPS, non-`localhost` origins, satisfying `.NET 11`'s `dotnet.js` startup check while remaining a no-op on HTTPS and `localhost`.
-- If the user has no Instapaper credentials or pushes are blocked, a persistent banner on every page links to `/settings`.
+- If the user has no Instapaper credentials or pushes are blocked, a persistent banner on every page links to `/settings`. When a host supplies `IClientUiExtensions.MainBannerExtra` (`07-extensibility.md` §5.2), it renders directly adjacent to this banner inside `<AuthorizeView>`.
 
 ### Login (`/login`)
 - `Pages/Login.razor`, `CenteredLayout`.
-- Fields: Username (`autocomplete="username"`) and Password (`autocomplete="current-password"`), both required.
+- Fields: Username (`autocomplete="username"`) and Password (`autocomplete="current-password"`), both required. When `IClientUiExtensions.UseEmailLogin` is `true` (`07-extensibility.md` §5.2), the identifier field switches to `"Email"` (`InputType.Email`, `InputMode.email`, `autocomplete="email"`) with email-specific validation/error text on `/login`, `/setup`, and `/register`, keeping JSON property names unchanged.
 - `returnUrl` query parameter:
   - It is honoured only if it is an app-local path (`ReturnUrl.Sanitize`), which prevents open redirects.
   - Absolute URLs, `//host`, `/\host`, control characters and `/login` itself all fall back to `/`.
@@ -98,7 +98,7 @@ The client uses **MudBlazor** for all UI: `MudLayout`/`MudAppBar`/`MudDrawer` fo
 - The feed site's favicon, if it has one, is shown to the left of the title (`Feeds/FeedFavicon.razor`, via `GET /api/feeds/{id}/favicon`). Nothing is shown when there is none.
 - Direct link to drill-down view (`/feeds/{id}`).
 - Manual sync button (`Feeds/SyncButton.razor`) using inlined Material Symbols icons in light blue: `sync` when idle (enabled), `hourglass_check` when a sync is scheduled (disabled), a spinning `progress_activity` while syncing (disabled). Hidden or disabled when `Me.FeedLimits.AllowManualSync` is false, when the feed is paused, or while the feed is within `ManualSyncCooldownSeconds` of `LastPolledUtc`. While any feed is not idle, the dashboard re-reads `GET /api/feeds` every 3 seconds so the buttons follow along.
-- Responsive card layout: 1 column on smartphones/tablets (`xs`/`sm`/`md`), 2 columns on desktop (`lg+`). Uses the same rounded 3-part card styling as the Feed Detail page (`border-radius: 12px; overflow: hidden`): 3 stacked rows on mobile (`xs`: full-width flush cover image when `imageUrl` is present, bold title + masked URL/stats/errors in the middle, centred horizontal health status pill + sync button on the bottom) transitioning to 3 horizontal columns on `sm+` (flush cover image on the far left when present—or the crisp favicon beside the title when not—content in the middle, and a vertical stack of health status pill + sync button on the far right).
+- Responsive card layout: 1 column on smartphones/tablets (`xs`/`sm`/`md`), 2 columns on desktop (`lg+`). Uses the same rounded 3-part card styling as the Feed Detail page (`border-radius: 12px; overflow: hidden`): 3 stacked rows on mobile (`xs`: full-width flush cover image when `imageUrl` is present, bold title + masked URL/stats/errors in the middle, centred horizontal health status pill + sync button on the bottom) transitioning to 3 horizontal columns on `sm+` (flush cover image on the far left when present—or the crisp favicon beside the title when not—content in the middle, and a vertical stack of health status pill + sync button on the far right). Paused feeds carry the `.feed-card-paused` styling (distinct left accent border and subtly muted surface/media). When a host supplies `IClientUiExtensions.FeedCardStatusExtra`, it renders inside each card with parameter `Feed`.
 
 ### Toasts
 - `Feeds/ToastService` (scoped) and `Feeds/ToastHost` (in `MainLayout`, bottom right on desktop and inset within viewport bounds on smartphones) show a green confirmation for 4 seconds, dismissible via tap or click. Because the host is in the layout, a toast raised just before navigating survives it.
@@ -184,7 +184,7 @@ The client uses **MudBlazor** for all UI: `MudLayout`/`MudAppBar`/`MudDrawer` fo
   - An expiry input (1–30 days, default 7) and a generate button.
   - The full invite URL is displayed **once**, built from `PublicBaseUrl` when configured (what invitees can reach), otherwise from the current origin.
   - A copy button uses the Clipboard API (`wwwroot/js/clipboard.js`). Over plain HTTP, where that API is unavailable, the button says to copy manually from the read-only field (which remains selectable via touch long-press). Both the expiry/generate row and the generated-link/copy row wrap cleanly on narrow screens.
-- **Users:** a responsive table of username, role, created date, Instapaper connected (yes/no) and feed count (stacked labeled rows on smartphones). No feed details are shown.
+- **Users:** a responsive table of username, role, created date, Instapaper connected (yes/no) and feed count (stacked labeled rows on smartphones). No feed details are shown. When a host supplies `IClientUiExtensions.AdminUsersSectionOverride` (`07-extensibility.md` §5.2), that component replaces this card and `GET /api/admin/users` is skipped.
 - **Instapaper OAuth app:**
   - Client ID.
   - Client Secret: write-only. A placeholder shows "Configured – leave blank to keep", and the input is cleared after saving.

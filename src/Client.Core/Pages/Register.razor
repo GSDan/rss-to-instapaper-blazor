@@ -8,6 +8,7 @@
 @inject HttpClient Http
 @inject ApiAuthenticationStateProvider Auth
 @inject NavigationManager Navigation
+@inject IClientUiExtensions UiExtensions
 
 <PageTitle>Create account - RSS to Instapaper</PageTitle>
 
@@ -30,8 +31,12 @@ else
             <MudAlert Severity="Severity.Error" Class="mb-3" role="alert">@error</MudAlert>
         }
 
-        <MudTextField @bind-Value="_model.Username" For="() => _model.Username" Label="Username" Variant="Variant.Outlined"
-                      Class="mb-3" Disabled="_submitting" AutoFocus="true" autocomplete="username" Immediate="true" />
+        <MudTextField @bind-Value="_model.Username" For="() => _model.Username"
+                      Label="@(UiExtensions.UseEmailLogin ? "Email" : "Username")" Variant="Variant.Outlined"
+                      InputType="@(UiExtensions.UseEmailLogin ? InputType.Email : InputType.Text)"
+                      InputMode="@(UiExtensions.UseEmailLogin ? InputMode.email : InputMode.text)"
+                      Class="mb-3" Disabled="_submitting" AutoFocus="true"
+                      autocomplete="@(UiExtensions.UseEmailLogin ? "email" : "username")" Immediate="true" />
         <MudTextField @bind-Value="_model.Password" For="() => _model.Password" Label="Password" Variant="Variant.Outlined"
                       InputType="InputType.Password" Class="mb-3" Disabled="_submitting" autocomplete="new-password" Immediate="true"
                       HelperText="At least 6 characters, with upper- and lower-case letters, a digit and a symbol." />
@@ -54,6 +59,7 @@ else
     {
         // The token lives in the fragment (#token=…), which browsers never send to the server.
         _token = InviteLinks.TryReadToken(Navigation.Uri);
+        _model.UseEmailLogin = UiExtensions.UseEmailLogin;
         _editContext = new EditContext(_model);
         _serverValidation = new ServerValidation(_editContext, RegisterModel.ServerFields);
     }

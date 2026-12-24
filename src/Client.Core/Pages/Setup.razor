@@ -8,6 +8,7 @@
 @inject ProvisioningState Provisioning
 @inject ApiAuthenticationStateProvider Auth
 @inject NavigationManager Navigation
+@inject IClientUiExtensions UiExtensions
 
 <PageTitle>Setup - RSS to Instapaper</PageTitle>
 
@@ -32,8 +33,12 @@ else if (_model is not null && _editContext is not null)
 
         <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">Administrator</MudText>
 
-        <MudTextField @bind-Value="_model.AdminUsername" For="() => _model.AdminUsername" Label="Username" Variant="Variant.Outlined"
-                      Class="mb-3" Disabled="_submitting" AutoFocus="true" autocomplete="username" Immediate="true" />
+        <MudTextField @bind-Value="_model.AdminUsername" For="() => _model.AdminUsername"
+                      Label="@(UiExtensions.UseEmailLogin ? "Email" : "Username")" Variant="Variant.Outlined"
+                      InputType="@(UiExtensions.UseEmailLogin ? InputType.Email : InputType.Text)"
+                      InputMode="@(UiExtensions.UseEmailLogin ? InputMode.email : InputMode.text)"
+                      Class="mb-3" Disabled="_submitting" AutoFocus="true"
+                      autocomplete="@(UiExtensions.UseEmailLogin ? "email" : "username")" Immediate="true" />
         <MudTextField @bind-Value="_model.AdminPassword" For="() => _model.AdminPassword" Label="Password" Variant="Variant.Outlined"
                       InputType="InputType.Password" Class="mb-3" Disabled="_submitting" autocomplete="new-password" Immediate="true"
                       HelperText="At least 6 characters, with upper- and lower-case letters, a digit and a symbol." />
@@ -109,7 +114,7 @@ else if (_model is not null && _editContext is not null)
             // The guard already surfaces connectivity problems; show the form and let submit report errors.
         }
 
-        _model = SetupModel.ForOrigin(Navigation.BaseUri);
+        _model = SetupModel.ForOrigin(Navigation.BaseUri, UiExtensions.UseEmailLogin);
         _editContext = new EditContext(_model);
         _serverErrors = new ValidationMessageStore(_editContext);
         // A server-side error for a field is cleared as soon as the user edits that field.

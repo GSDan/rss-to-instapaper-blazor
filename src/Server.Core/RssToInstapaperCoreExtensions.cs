@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -21,6 +22,8 @@ namespace RssToInstapaper.Server;
 /// <summary>Optional customization hooks when composing <see cref="RssToInstapaperCoreExtensions"/> into a host (specs/07-extensibility.md §2, §4).</summary>
 public sealed class RssToInstapaperCoreOptions
 {
+    public Action<AuthOptions>? ConfigureAuth { get; set; }
+    public Action<IdentityBuilder>? ConfigureIdentity { get; set; }
     public Action<IHttpClientBuilder>? ConfigureFeedFetcherHttpClient { get; set; }
     public Action<IHttpClientBuilder>? ConfigureFaviconHttpClient { get; set; }
 }
@@ -41,7 +44,7 @@ public static class RssToInstapaperCoreExtensions
         services.AddPersistence(storage);
         services.AddSecretEncryption(storage);
         services.AddReverseProxySupport(configuration);
-        services.AddAppIdentity();
+        services.AddAppIdentity(configuration, options);
         services.AddApiAntiforgery();
         services.AddInstapaper(configuration);
         services.AddFeeds(configuration, options);

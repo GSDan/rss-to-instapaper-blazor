@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using RssToInstapaper.Server.Feeds;
 using RssToInstapaper.Server.Persistence;
 using RssToInstapaper.Server.Persistence.Entities;
@@ -32,32 +33,36 @@ public static class AuthEndpoints
         UserManager<ApplicationUser> userManager,
         SignInManager<ApplicationUser> signInManager,
         IAntiforgery antiforgery,
+        IOptions<AuthOptions> authOptions,
         HttpContext httpContext)
     {
+        var allowEmail = authOptions.Value.AllowEmailLogin;
         var username = request.Username?.Trim() ?? string.Empty;
         var password = request.Password ?? string.Empty;
 
         var errors = new Dictionary<string, string[]>();
-        if (username.Length == 0) errors["username"] = ["Username is required."];
+        if (username.Length == 0) errors["username"] = [allowEmail ? "Email is required." : "Username is required."];
         if (password.Length == 0) errors["password"] = ["Password is required."];
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);
         }
 
-        var user = await userManager.FindByNameAsync(username);
+        var user = allowEmail
+            ? (await userManager.FindByEmailAsync(username) ?? await userManager.FindByNameAsync(username))
+            : await userManager.FindByNameAsync(username);
         if (user is null)
         {
             // Spend the same PBKDF2 time as a real check so response timing doesn't reveal which usernames exist.
             userManager.PasswordHasher.VerifyHashedPassword(DummyUser, DummyHash.Value(userManager), password);
-            return InvalidCredentials();
+            return InvalidCredentials(allowEmail);
         }
 
         // Counts failures towards lockout; a locked-out account fails even with the right password.
         var check = await signInManager.CheckPasswordSignInAsync(user, password, lockoutOnFailure: true);
         if (!check.Succeeded)
         {
-            return InvalidCredentials();
+            return InvalidCredentials(allowEmail);
         }
 
         await signInManager.SignInAsync(user, isPersistent: true);
@@ -79,6 +84,7 @@ public static class AuthEndpoints
         SignInManager<ApplicationUser> signInManager,
         AppDbContext db,
         IFeedLimitsService feedLimits,
+        IUserDisplayNameProvider displayNames,
         CancellationToken ct)
     {
         var user = await userManager.GetUserAsync(principal);
@@ -91,11 +97,14 @@ public static class AuthEndpoints
 
         var settings = await db.AppSettings.AsNoTracking().SingleOrDefaultAsync(ct);
         var limits = (await feedLimits.GetLimitsAsync(user.Id, ct)).Normalize();
+        var rawDisplayName = await displayNames.GetDisplayNameAsync(user.Id, ct);
+        var displayName = string.IsNullOrWhiteSpace(rawDisplayName) ? null : rawDisplayName.Trim();
 
         return TypedResults.Ok(new MeResponse
         {
             UserId = user.Id,
             Username = user.UserName ?? string.Empty,
+            DisplayName = displayName,
             Role = user.Role.ToString(),
             HasInstapaperCredentials = user.EncryptedInstapaperAccessToken is not null,
             InstapaperUsername = user.InstapaperUsername,
@@ -120,10 +129,10 @@ public static class AuthEndpoints
     }
 
     // Same body for unknown user, wrong password and locked-out account: none of them is revealed.
-    private static IResult InvalidCredentials() =>
+    private static IResult InvalidCredentials(bool allowEmail) =>
         TypedResults.Problem(
             statusCode: StatusCodes.Status401Unauthorized,
-            title: "Invalid username or password",
+            title: allowEmail ? "Invalid email or password" : "Invalid username or password",
             detail: "Check your details and try again. Repeated failures temporarily lock the account.");
 
     private static readonly ApplicationUser DummyUser = new() { UserName = "dummy" };

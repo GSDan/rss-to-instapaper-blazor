@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using RssToInstapaper.Server.Identity;
 using RssToInstapaper.Server.Persistence;
 using RssToInstapaper.Server.Persistence.Entities;
@@ -69,6 +70,7 @@ public static class InviteEndpoints
         SignInManager<ApplicationUser> signInManager,
         AppDbContext db,
         IAntiforgery antiforgery,
+        IOptions<AuthOptions> authOptions,
         HttpContext httpContext,
         TimeProvider clock,
         CancellationToken ct)
@@ -88,6 +90,10 @@ public static class InviteEndpoints
         if (password.Length == 0) errors["password"] = ["Password is required."];
 
         var user = new ApplicationUser { UserName = username, Role = UserRole.User, CreatedUtc = now };
+        if (authOptions.Value.AllowEmailLogin && EmailIdentifier.IsValidEmail(username))
+        {
+            user.Email = username;
+        }
         if (password.Length > 0)
         {
             await IdentityErrors.AddPasswordErrorsAsync(errors, userManager, user, password, "password");

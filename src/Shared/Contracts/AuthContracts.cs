@@ -13,6 +13,9 @@ public sealed record MeResponse
     public Guid UserId { get; init; }
     public string Username { get; init; } = string.Empty;
 
+    /// <summary>Optional friendly display name resolved by <c>IUserDisplayNameProvider</c> (specs/07-extensibility.md §2.3).</summary>
+    public string? DisplayName { get; init; }
+
     /// <summary><c>"Admin"</c> or <c>"User"</c>.</summary>
     public string Role { get; init; } = string.Empty;
 

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Options;
 using RssToInstapaper.Server.Identity;
 using RssToInstapaper.Server.Persistence;
 using RssToInstapaper.Server.Persistence.Entities;
@@ -31,6 +32,7 @@ public static class BootstrapEndpoints
         SignInManager<ApplicationUser> signInManager,
         ITokenEncryptionService encryption,
         IAntiforgery antiforgery,
+        IOptions<AuthOptions> authOptions,
         HttpContext httpContext,
         CancellationToken ct)
     {
@@ -42,6 +44,11 @@ public static class BootstrapEndpoints
 
         var (settings, errors) = BootstrapRequestValidator.Validate(request);
         var admin = new ApplicationUser { UserName = settings.AdminUsername, Role = UserRole.Admin };
+        if (authOptions.Value.AllowEmailLogin && EmailIdentifier.IsValidEmail(settings.AdminUsername))
+        {
+            admin.Email = settings.AdminUsername;
+            admin.EmailConfirmed = true;
+        }
 
         // Run Identity's password rules now so the wizard gets every field error in one response.
         if (!string.IsNullOrEmpty(request.AdminPassword))

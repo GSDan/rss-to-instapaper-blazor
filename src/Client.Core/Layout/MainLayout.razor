@@ -2,6 +2,8 @@
 @implements IDisposable
 @inject NavigationManager Navigation
 @inject IBrowserViewportService Viewport
+@inject ApiAuthenticationStateProvider Auth
+@inject IClientUiExtensions UiExtensions
 
 <MudLayout>
     <MudAppBar Elevation="1">
@@ -11,7 +13,7 @@
         <MudSpacer />
         <AuthorizeView>
             <Authorized>
-                <MudText Typo="Typo.body2" Class="mr-3 d-none d-sm-flex flex-shrink-0">Signed in as&nbsp;<strong>@context.User.Identity?.Name</strong></MudText>
+                <MudText Typo="Typo.body2" Class="mr-3 d-none d-sm-flex flex-shrink-0">Signed in as&nbsp;<strong>@SignedInName(context.User.Identity?.Name)</strong></MudText>
                 <LogoutButton />
             </Authorized>
         </AuthorizeView>
@@ -21,7 +23,7 @@
         <AuthorizeView>
             <Authorized>
                 <div class="d-sm-none px-4 pt-4 pb-2 wrap-anywhere">
-                    <MudText Typo="Typo.body2" Color="Color.Secondary">Signed in as <strong>@context.User.Identity?.Name</strong></MudText>
+                    <MudText Typo="Typo.body2" Color="Color.Secondary">Signed in as <strong>@SignedInName(context.User.Identity?.Name)</strong></MudText>
                 </div>
                 <MudDivider Class="d-sm-none mb-1" />
             </Authorized>
@@ -34,6 +36,10 @@
 
         <MudContainer MaxWidth="MaxWidth.Large" Class="py-3 py-sm-4 px-3 px-sm-6">
             <AuthorizeView>
+                @if (UiExtensions.MainBannerExtra is { } mainBanner)
+                {
+                    <DynamicComponent Type="mainBanner" />
+                }
                 <InstapaperBanner />
             </AuthorizeView>
             @Body
@@ -43,6 +49,11 @@
 
 @code {
     private bool _drawerOpen = true;
+
+    private string SignedInName(string? identityName) =>
+        !string.IsNullOrWhiteSpace(Auth.CurrentUser?.DisplayName)
+            ? Auth.CurrentUser.DisplayName
+            : identityName ?? string.Empty;
 
     protected override void OnInitialized() => Navigation.LocationChanged += OnLocationChanged;
 

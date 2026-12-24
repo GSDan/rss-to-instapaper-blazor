@@ -22,8 +22,12 @@
         <MudAlert Severity="Severity.Error" Class="mb-3" role="alert">@_error</MudAlert>
     }
 
-    <MudTextField @bind-Value="_model.Username" For="() => _model.Username" Label="Username" Variant="Variant.Outlined"
-                  Class="mb-3" Disabled="_submitting" AutoFocus="true" autocomplete="username" Immediate="true" />
+    <MudTextField @bind-Value="_model.Username" For="() => _model.Username"
+                  Label="@(UiExtensions.UseEmailLogin ? "Email" : "Username")" Variant="Variant.Outlined"
+                  InputType="@(UiExtensions.UseEmailLogin ? InputType.Email : InputType.Text)"
+                  InputMode="@(UiExtensions.UseEmailLogin ? InputMode.email : InputMode.text)"
+                  Class="mb-3" Disabled="_submitting" AutoFocus="true"
+                  autocomplete="@(UiExtensions.UseEmailLogin ? "email" : "username")" Immediate="true" />
     <MudTextField @bind-Value="_model.Password" For="() => _model.Password" Label="Password" Variant="Variant.Outlined"
                   InputType="InputType.Password" Class="mb-4" Disabled="_submitting" autocomplete="current-password" Immediate="true" />
 
@@ -66,6 +70,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        _model.UseEmailLogin = UiExtensions.UseEmailLogin;
         _editContext = new EditContext(_model);
 
         // Already signed in (e.g. a bookmarked /login): carry straight on.
@@ -101,7 +106,9 @@
             var problem = await ApiProblem.ReadAsync(response);
             _error = response.StatusCode switch
             {
-                HttpStatusCode.Unauthorized => "Invalid username or password. Repeated failures temporarily lock the account.",
+                HttpStatusCode.Unauthorized => UiExtensions.UseEmailLogin
+                    ? "Invalid email or password. Repeated failures temporarily lock the account."
+                    : "Invalid username or password. Repeated failures temporarily lock the account.",
                 HttpStatusCode.TooManyRequests => "Too many sign-in attempts. Wait a minute and try again.",
                 _ when problem.IsAntiforgeryFailure => await RefreshTokenAsync(),
                 _ => problem.Detail ?? problem.Title ?? "Sign-in failed. Please try again.",
@@ -126,10 +133,25 @@
 
     private sealed class LoginModel
     {
-        [Required(ErrorMessage = "Username is required.")]
+        public bool UseEmailLogin { get; set; }
+
+        [CustomValidation(typeof(LoginModel), nameof(ValidateUsername))]
         public string Username { get; set; } = string.Empty;
 
         [Required(ErrorMessage = "Password is required.")]
         public string Password { get; set; } = string.Empty;
+
+        public static ValidationResult? ValidateUsername(string? value, ValidationContext context)
+        {
+            var useEmail = context.ObjectInstance is LoginModel { UseEmailLogin: true };
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return new ValidationResult(
+                    useEmail ? "Email is required." : "Username is required.",
+                    context.MemberName is { } m ? [m] : []);
+            }
+
+            return ValidationResult.Success;
+        }
     }
 }

@@ -74,7 +74,7 @@ else
         {
             var hasImage = IsHttp(feed.ImageUrl) && !_brokenImages.Contains(feed.Id);
             <MudItem xs="12" lg="6" @key="feed.Id">
-                <MudCard Elevation="1" Class="article-card feed-card" Style="height: 100%" @onclick="() => Open(feed.Id)">
+                <MudCard Elevation="1" Class="@($"article-card feed-card{(feed.IsPaused ? " feed-card-paused" : "")}")" Style="height: 100%" @onclick="() => Open(feed.Id)">
                     @if (hasImage)
                     {
                         var brokenId = feed.Id;
@@ -106,6 +106,12 @@ else
                         @if (feed.LastErrorMessage is { } error)
                         {
                             <MudText Typo="Typo.body2" Color="Color.Error" Class="wrap-anywhere">@error</MudText>
+                        }
+                        @if (UiExtensions.FeedCardStatusExtra is { } cardExtra)
+                        {
+                            <div @onclick:stopPropagation>
+                                <DynamicComponent Type="cardExtra" Parameters="@(new Dictionary<string, object> { ["Feed"] = feed })" />
+                            </div>
                         }
                     </div>
                     <div class="article-card-status" @onclick:stopPropagation>
