@@ -3,6 +3,33 @@ using RssToInstapaper.Shared.Contracts;
 
 namespace RssToInstapaper.Client.Forms;
 
+/// <summary><c>/login</c> form. Must be public because <see cref="CustomValidationAttribute"/> requires a public validator type.</summary>
+public sealed class LoginModel
+{
+    public bool UseEmailLogin { get; set; }
+
+    [CustomValidation(typeof(LoginModel), nameof(ValidateUsername))]
+    public string Username { get; set; } = string.Empty;
+
+    [Required(ErrorMessage = "Password is required.")]
+    public string Password { get; set; } = string.Empty;
+
+    public static ValidationResult? ValidateUsername(string? value, ValidationContext context)
+    {
+        var useEmail = context.ObjectInstance is LoginModel { UseEmailLogin: true };
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return new ValidationResult(
+                useEmail ? "Email is required." : "Username is required.",
+                context.MemberName is { } m ? [m] : []);
+        }
+
+        return ValidationResult.Success;
+    }
+
+    public LoginRequest ToRequest() => new() { Username = Username.Trim(), Password = Password };
+}
+
 /// <summary><c>/register</c> form. The invite token comes from the URL fragment, not an input.</summary>
 public sealed class RegisterModel
 {

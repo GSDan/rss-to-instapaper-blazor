@@ -43,6 +43,29 @@ public sealed class UserFormsTests
 
     // ---- Models ----------------------------------------------------------------------------------------------
 
+    [Theory]
+    [InlineData(false, "Username is required.")]
+    [InlineData(true, "Email is required.")]
+    public void LoginModel_RequiresIdentifierWithModeAppropriateMessage(bool useEmailLogin, string expectedMessage)
+    {
+        var model = new LoginModel { UseEmailLogin = useEmailLogin, Username = "   ", Password = "pw" };
+
+        var result = Validate(model).Should().ContainSingle().Subject;
+        result.MemberNames.Should().Equal(nameof(LoginModel.Username));
+        result.ErrorMessage.Should().Be(expectedMessage);
+    }
+
+    [Theory]
+    [InlineData(false, "alice")]
+    [InlineData(true, "alice@example.com")]
+    public void LoginModel_ValidCredentials_PassesAndTrimsUsername(bool useEmailLogin, string identifier)
+    {
+        var model = new LoginModel { UseEmailLogin = useEmailLogin, Username = $"  {identifier}  ", Password = "pw" };
+
+        Validate(model).Should().BeEmpty();
+        model.ToRequest().Should().BeEquivalentTo(new LoginRequest { Username = identifier, Password = "pw" });
+    }
+
     [Fact]
     public void RegisterModel_ValidatesAndTrimsTheUsername()
     {
