@@ -1,0 +1,573 @@
+@page "/feeds/{Id:guid}"
+@using RssToInstapaper.Client.Feeds
+@using RssToInstapaper.Client.Forms
+@using RssToInstapaper.Client.Http
+@inject HttpClient Http
+@inject ApiAuthenticationStateProvider Auth
+@inject NavigationManager Navigation
+@inject ToastService Toasts
+@inject RelativeTimeClock Clock
+@implements IDisposable
+
+<PageTitle>@(_feed?.Title ?? "Feed") - RSS to Instapaper</PageTitle>
+
+<MudButton Href="/" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Class="mb-3">Dashboard</MudButton>
+
+@if (_notFound)
+{
+    <MudAlert Severity="Severity.Warning" role="alert">This feed does not exist.</MudAlert>
+}
+else if (_loadFailed)
+{
+    <MudAlert Severity="Severity.Error" role="alert">
+        Could not load this feed.
+        <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Inherit" OnClick="LoadAsync">Retry</MudButton>
+    </MudAlert>
+}
+else if (_feed is null || _articles is null)
+{
+    <MudText Color="Color.Secondary">Loading…</MudText>
+}
+else
+{
+    <div class="feed-detail-header mb-2">
+        <FeedFavicon FeedId="_feed.Id" Class="feed-detail-favicon" />
+        <MudText Typo="Typo.h4" HtmlTag="h1" Class="feed-detail-title">@_feed.Title</MudText>
+        <div class="feed-detail-controls">
+            @if (_feed.IsPaused)
+            {
+                <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Outlined">Paused</MudChip>
+            }
+            else
+            {
+                <MudChip T="string" Size="Size.Small" Color="@HealthColor(_feed.HealthStatus)" Variant="Variant.Filled">@_feed.HealthStatus</MudChip>
+            }
+            <div class="feed-detail-actions">
+                @if (FeedLimits?.AllowManualSync != false)
+                {
+                    var syncDisabledReason = ManualSyncDisabledReason(_feed);
+                    <SyncButton State="_feed.SyncState" Busy="_syncRequested"
+                                Disabled="@(syncDisabledReason is not null)" DisabledReason="@syncDisabledReason"
+                                OnClick="RequestSyncAsync" />
+                }
+                <MudIconButton Icon="@(_feed.IsPaused ? Icons.Material.Filled.PlayCircleOutline : Icons.Material.Filled.PauseCircleOutline)"
+                               Variant="Variant.Outlined" Size="Size.Medium" Disabled="_togglingPause"
+                               title="@(_feed.IsPaused ? "Resume feed" : "Pause feed")"
+                               aria-label="@(_feed.IsPaused ? "Resume feed" : "Pause feed")"
+                               OnClick="TogglePauseAsync" />
+                <MudIconButton Icon="@Icons.Material.Filled.Edit" Variant="Variant.Outlined" Size="Size.Medium"
+                               title="Edit feed" aria-label="Edit feed" OnClick="() => _showEdit = true" />
+                <MudIconButton Icon="@Icons.Material.Filled.DeleteForever" Variant="Variant.Filled" Color="Color.Error" Size="Size.Medium"
+                               title="Delete feed" aria-label="Delete feed" OnClick="() => _confirmDelete = true" />
+            </div>
+        </div>
+    </div>
+    <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-1 wrap-anywhere">@FeedUrlMask.Mask(_feed.FeedUrl)</MudText>
+    <MudText Typo="Typo.body2" Class="mb-3">
+        @_feed.PushedArticlesCount of @_feed.TotalArticlesTracked articles synced
+        &middot; Last poll: @if (_feed.LastPolledUtc is { } polled) { <RelativeTimeText Utc="polled" /> } else { <text>not yet</text> }
+        @if (_feed.IsPaused)
+        {
+            <span> &middot; Paused</span>
+        }
+    </MudText>
+    @if (_feedActionMessage is { } actionMessage)
+    {
+        <MudAlert Severity="Severity.Warning" Class="mb-3 wrap-anywhere" role="alert">@actionMessage</MudAlert>
+    }
+    @if (_feed.LastErrorMessage is { } feedError)
+    {
+        <MudText Typo="Typo.body2" Color="Color.Error" Class="mb-3 wrap-anywhere">@feedError</MudText>
+    }
+
+    <MudSelect T="string" Label="Status" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3 feed-status-filter"
+               Value="_filter" ValueChanged="OnFilterChanged">
+        @foreach (var option in Filters)
+        {
+            <MudSelectItem T="string" Value="@option">@option</MudSelectItem>
+        }
+    </MudSelect>
+
+    @if (_articleSyncMessage is { } syncMessage)
+    {
+        <MudAlert Severity="Severity.Warning" Class="mb-3" role="alert">@syncMessage</MudAlert>
+    }
+
+    @if (_articles.Items.Count == 0)
+    {
+        <MudText Color="Color.Secondary">No articles@(_filter == "All" ? " yet." : " with this status.")</MudText>
+    }
+    else
+    {
+        <div class="article-card-list mb-3">
+            @foreach (var article in _articles.Items)
+            {
+                <MudCard Elevation="1" Class="article-card" @key="article.Id">
+                    @if (IsHttp(article.ImageUrl) && !_brokenImages.Contains(article.Id))
+                    {
+                        var brokenId = article.Id;
+                        <div class="article-card-media">
+                            <img src="@article.ImageUrl" alt="" loading="lazy" class="article-card-image"
+                                 @onerror="() => OnImageError(brokenId)" />
+                        </div>
+                    }
+                    <div class="article-card-body">
+                        <MudText Typo="Typo.h6" HtmlTag="h2" Class="article-card-title">
+                            @if (IsHttp(article.ArticleUrl))
+                            {
+                                <a href="@article.ArticleUrl" target="_blank" rel="noopener noreferrer" class="article-title-link">@Display(article)</a>
+                            }
+                            else
+                            {
+                                @Display(article)
+                            }
+                        </MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="wrap-anywhere">
+                            @if (!string.IsNullOrWhiteSpace(article.Authors))
+                            {
+                                <span>@article.Authors</span>
+                                <span aria-hidden="true"> &middot; </span>
+                            }
+                            <RelativeTimeText Utc="article.PublishedUtc" />
+                        </MudText>
+                        @if (article.Categories.Count > 0)
+                        {
+                            <div class="article-card-tags">
+                                @foreach (var category in article.Categories.Take(2))
+                                {
+                                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="article-category-chip">@category</MudChip>
+                                }
+                            </div>
+                        }
+                        @if (article.Status == "Pending" && article.RetryCount > 0 && article.NextRetryUtc is { } next)
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">Next try <RelativeTimeText Utc="next" /></MudText>
+                        }
+                        @if (article.LastErrorMessage is { } error && (article.Status == "Pending" || article.Status == "Failed"))
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Error" Class="wrap-anywhere">@error</MudText>
+                        }
+                    </div>
+                    <div class="article-card-status">
+                        <MudChip T="string" Size="Size.Small" Color="@StatusColor(article)" Variant="Variant.Filled" title="@article.LastErrorMessage">@StatusLabel(article)</MudChip>
+                        @if (article.Status != "Pushed")
+                        {
+                            var syncing = _syncingArticles.Contains(article.Id);
+                            var articleId = article.Id;
+                            <MudIconButton Icon="@Icons.Material.Filled.Sync" Color="Color.Info" Size="Size.Medium" Class="@(syncing ? "spin" : null)"
+                                           title="Sync this article now" aria-label="Sync this article now"
+                                           Disabled="syncing" OnClick="() => SyncArticleAsync(articleId)" />
+                        }
+                    </div>
+                </MudCard>
+            }
+        </div>
+
+        <div class="d-flex flex-column flex-sm-row justify-space-between align-center gap-2">
+            <MudText Typo="Typo.body2" Color="Color.Secondary">@_articles.TotalCount article@(_articles.TotalCount == 1 ? "" : "s"), page @_articles.Page of @PageCount</MudText>
+            <MudPagination Count="PageCount" Selected="_articles.Page" SelectedChanged="GoToAsync" Size="Size.Medium" BoundaryCount="1" MiddleCount="1" />
+        </div>
+    }
+}
+
+@if (_feed is not null)
+{
+    <EditFeedModal Visible="_showEdit" Feed="_feed" OnClose="() => _showEdit = false" OnSaved="OnSaved" />
+}
+
+<MudDialog Visible="_confirmDelete" Options="_deleteOptions" role="alertdialog">
+    <TitleContent>
+        <MudText Typo="Typo.h6" HtmlTag="h2">Delete this feed?</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudText>Any synced articles will remain in your Instapaper account.</MudText>
+        @if (_deleteFailed)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3" role="alert">Could not delete the feed. Try again.</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <div class="d-flex flex-wrap justify-end gap-2 pa-2 w-100">
+            <MudButton Variant="Variant.Outlined" Disabled="_deleting" OnClick="CancelDelete">Cancel</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="_deleting" OnClick="DeleteAsync">Delete</MudButton>
+        </div>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private bool _showEdit;
+    private bool _syncRequested;
+    private bool _togglingPause;
+    private bool _polling;
+    private readonly CancellationTokenSource _disposed = new();
+    private readonly HashSet<Guid> _syncingArticles = [];
+    private readonly HashSet<Guid> _brokenImages = [];
+    private string? _articleSyncMessage;
+    private string? _feedActionMessage;
+    private bool _confirmDelete;
+    private bool _deleting;
+    private bool _deleteFailed;
+    private readonly DialogOptions _deleteOptions = new() { CloseOnEscapeKey = false, BackdropClick = false, MaxWidth = MaxWidth.ExtraSmall, FullWidth = true };
+
+    private const int PageSize = 20;
+    private static readonly string[] Filters = ["All", "Pending", "Pushed", "Failed", "Skipped"];
+
+    [Parameter] public Guid Id { get; set; }
+
+    private FeedLimitsDto? FeedLimits => Auth.CurrentUser?.FeedLimits;
+    private FeedSummaryDto? _feed;
+    private FeedArticlePage? _articles;
+    private string _filter = "All";
+    private int _page = 1;
+    private bool _notFound;
+    private bool _loadFailed;
+    private Guid _loadedId;
+
+    private int PageCount => Math.Max(1, (int)Math.Ceiling((_articles?.TotalCount ?? 0) / (double)PageSize));
+
+    protected override void OnInitialized() => Clock.Tick += OnClockTick;
+
+    private void OnClockTick() => _ = InvokeAsync(StateHasChanged);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedId == Id)
+        {
+            return;
+        }
+
+        _loadedId = Id;
+        _feed = null;
+        _articles = null;
+        _filter = "All";
+        _page = 1;
+        _brokenImages.Clear();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _notFound = false;
+        _loadFailed = false;
+        var id = Id;
+        try
+        {
+            using var feedResponse = await Http.GetAsync($"api/feeds/{id}");
+            if (id != Id)
+            {
+                return;
+            }
+
+            if (feedResponse.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                _notFound = true;
+                return;
+            }
+
+            feedResponse.EnsureSuccessStatusCode();
+            _feed = await feedResponse.Content.ReadFromJsonAsync<FeedSummaryDto>();
+            await LoadArticlesAsync();
+            StartRefreshing();
+        }
+        catch (HttpRequestException)
+        {
+            _loadFailed = true;
+        }
+    }
+
+    private async Task LoadArticlesAsync()
+    {
+        var id = Id;
+        var page = await Http.GetFromJsonAsync<FeedArticlePage>(
+            $"api/feeds/{id}/articles?page={_page}&pageSize={PageSize}&statusFilter={_filter}");
+        if (id == Id)
+        {
+            _articles = page;
+        }
+    }
+
+    private void OnSaved(FeedSummaryDto updated)
+    {
+        _feed = updated;
+        _showEdit = false;
+        Toasts.Show("Changes saved");
+    }
+
+    private sealed record ErrorBody(string? Error);
+
+    /// <summary>Pushes one article to Instapaper now and reports the outcome: a toast on success, an inline message otherwise.</summary>
+    private async Task SyncArticleAsync(Guid articleId)
+    {
+        if (!_syncingArticles.Add(articleId))
+        {
+            return;
+        }
+
+        _articleSyncMessage = null;
+        try
+        {
+            using var response = await Http.PostAsync($"api/feeds/{Id}/articles/{articleId}/sync", content: null);
+            if (response.IsSuccessStatusCode)
+            {
+                var result = await response.Content.ReadFromJsonAsync<ArticleSyncResponse>();
+                switch (result?.Status)
+                {
+                    case "Pushed":
+                        Toasts.Show("Article sent to Instapaper");
+                        break;
+                    case "Pending":
+                        _articleSyncMessage = "Instapaper couldn't take the article right now. It will be retried automatically.";
+                        break;
+                    default:
+                        _articleSyncMessage = $"Instapaper rejected the article{(string.IsNullOrWhiteSpace(result?.LastErrorMessage) ? "." : $": {result.LastErrorMessage}")}";
+                        break;
+                }
+            }
+            else if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
+            {
+                _articleSyncMessage = (await response.Content.ReadFromJsonAsync<ErrorBody>())?.Error ?? "Instapaper isn't connected.";
+            }
+            else
+            {
+                _articleSyncMessage = "Could not sync the article. Try again.";
+            }
+
+            // The article's status, the feed's counts and its health may all have changed.
+            _feed = await Http.GetFromJsonAsync<FeedSummaryDto>($"api/feeds/{Id}") ?? _feed;
+            await LoadArticlesAsync();
+        }
+        catch (HttpRequestException)
+        {
+            _articleSyncMessage = "Could not sync the article. Try again.";
+        }
+        finally
+        {
+            _syncingArticles.Remove(articleId);
+        }
+    }
+
+    public void Dispose()
+    {
+        Clock.Tick -= OnClockTick;
+        _disposed.Cancel();
+        _disposed.Dispose();
+    }
+
+    private string? ManualSyncDisabledReason(FeedSummaryDto feed)
+    {
+        if (feed.IsPaused)
+        {
+            return "Feed is paused";
+        }
+
+        if (FeedLimits?.ManualSyncCooldownSeconds is { } cooldownSeconds and > 0
+            && feed.LastPolledUtc is { } lastPolled
+            && lastPolled.AddSeconds(cooldownSeconds) > Clock.UtcNow)
+        {
+            return "Recently synced; wait before syncing again";
+        }
+
+        return null;
+    }
+
+    private async Task TogglePauseAsync()
+    {
+        if (_feed is null || _togglingPause)
+        {
+            return;
+        }
+
+        _togglingPause = true;
+        _feedActionMessage = null;
+        var pausing = !_feed.IsPaused;
+        try
+        {
+            using var response = await Http.PostAsync($"api/feeds/{Id}/{(pausing ? "pause" : "resume")}", content: null);
+            if (response.IsSuccessStatusCode && await response.Content.ReadFromJsonAsync<FeedSummaryDto>() is { } updated)
+            {
+                _feed = updated;
+                Toasts.Show(pausing ? "Feed paused" : "Feed resumed");
+                StartRefreshing();
+            }
+            else
+            {
+                var problem = await ApiProblem.ReadAsync(response);
+                _feedActionMessage = problem.Detail ?? problem.Title ?? (pausing ? "Could not pause the feed." : "Could not resume the feed.");
+            }
+        }
+        catch (HttpRequestException)
+        {
+            _feedActionMessage = "Could not reach the server. Try again.";
+        }
+        finally
+        {
+            _togglingPause = false;
+        }
+    }
+
+    private async Task RequestSyncAsync()
+    {
+        if (_syncRequested)
+        {
+            return;
+        }
+
+        _syncRequested = true;
+        _feedActionMessage = null;
+        try
+        {
+            using var response = await Http.PostAsync($"api/feeds/{Id}/sync", content: null);
+            if (response.IsSuccessStatusCode && await response.Content.ReadFromJsonAsync<FeedSummaryDto>() is { } updated)
+            {
+                _feed = updated;
+            }
+            else
+            {
+                var problem = await ApiProblem.ReadAsync(response);
+                _feedActionMessage = problem.Detail ?? problem.Title ?? "Could not sync the feed.";
+            }
+        }
+        catch (HttpRequestException)
+        {
+            // the button simply becomes available again
+        }
+        finally
+        {
+            _syncRequested = false;
+        }
+        StartRefreshing();
+    }
+
+    private bool HasActiveSync => _feed is { SyncState: not FeedSyncState.Idle };
+
+    /// <summary>While the feed is waiting for or running a sync, re-reads it every few seconds; when it finishes, the articles are reloaded too.</summary>
+    private void StartRefreshing()
+    {
+        if (_polling || !HasActiveSync)
+        {
+            return;
+        }
+
+        _polling = true;
+        _ = RefreshLoopAsync();
+    }
+
+    private async Task RefreshLoopAsync()
+    {
+        try
+        {
+            while (HasActiveSync && !_disposed.IsCancellationRequested)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(3), _disposed.Token);
+                var id = Id;
+                try
+                {
+                    var latest = await Http.GetFromJsonAsync<FeedSummaryDto>($"api/feeds/{id}", _disposed.Token);
+                    if (latest is not null && id == Id)
+                    {
+                        _feed = latest;
+                        if (!HasActiveSync)
+                        {
+                            await LoadArticlesAsync(); // timestamps, counts and articles change together
+                        }
+                    }
+                }
+                catch (HttpRequestException)
+                {
+                    // transient; try again on the next round
+                }
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // page left
+        }
+        finally
+        {
+            _polling = false;
+        }
+    }
+
+    private void CancelDelete()
+    {
+        _confirmDelete = false;
+        _deleteFailed = false;
+    }
+
+    private async Task DeleteAsync()
+    {
+        _deleting = true;
+        _deleteFailed = false;
+        try
+        {
+            using var response = await Http.DeleteAsync($"api/feeds/{Id}");
+            if (response.IsSuccessStatusCode || response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                Toasts.Show("Feed deleted");
+                Navigation.NavigateTo("");
+                return;
+            }
+            _deleteFailed = true;
+        }
+        catch (HttpRequestException)
+        {
+            _deleteFailed = true;
+        }
+        finally
+        {
+            _deleting = false;
+        }
+    }
+
+    private async Task OnFilterChanged(string? value)
+    {
+        _filter = value ?? "All";
+        await GoToAsync(1);
+    }
+
+    private async Task GoToAsync(int page)
+    {
+        _page = page;
+        try
+        {
+            await LoadArticlesAsync();
+        }
+        catch (HttpRequestException)
+        {
+            _loadFailed = true;
+        }
+    }
+
+    private void OnImageError(Guid articleId) => _brokenImages.Add(articleId);
+
+    private static bool IsHttp(string? url) =>
+        !string.IsNullOrWhiteSpace(url) && Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+
+    private static string Display(FeedArticleDto a) => string.IsNullOrWhiteSpace(a.Title) ? "(untitled)" : a.Title;
+
+    private static string StatusLabel(FeedArticleDto a) => a.Status switch
+    {
+        "Pushed" => "Pushed",
+        "Failed" => "Failed",
+        "SkippedBacklog" => "Skipped",
+        _ when a.RetryCount > 0 => $"Retrying ({a.RetryCount}/3)",
+        _ => "Pending",
+    };
+
+    private static Color StatusColor(FeedArticleDto a) => a.Status switch
+    {
+        "Pushed" => Color.Success,
+        "Failed" => Color.Error,
+        "SkippedBacklog" => Color.Default,
+        _ when a.RetryCount > 0 => Color.Warning,
+        _ => Color.Info,
+    };
+
+    private static Color HealthColor(string status) => status switch
+    {
+        "Healthy" => Color.Success,
+        "Warning" => Color.Warning,
+        _ => Color.Error,
+    };
+}

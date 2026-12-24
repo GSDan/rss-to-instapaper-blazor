@@ -1,0 +1,16 @@
+@inject IClientUiExtensions UiExtensions
+
+<MudNavMenu>
+    <MudNavLink Href="/" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Dashboard">Dashboard</MudNavLink>
+    <AuthorizeView>
+        <MudNavLink Href="settings" Icon="@Icons.Material.Filled.Settings">Settings</MudNavLink>
+        @if (UiExtensions.NavMenuExtra is { } navExtra)
+        {
+            <DynamicComponent Type="navExtra" />
+        }
+    </AuthorizeView>
+    <AuthorizeView Roles="@Roles.Admin">
+        <MudNavLink Href="admin" Icon="@Icons.Material.Filled.AdminPanelSettings">Admin</MudNavLink>
+    </AuthorizeView>
+    <MudNavLink Href="about" Icon="@Icons.Material.Filled.Info">About</MudNavLink>
+</MudNavMenu>

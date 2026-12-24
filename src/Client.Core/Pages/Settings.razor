@@ -1,0 +1,267 @@
+@page "/settings"
+@using System.Net
+@using RssToInstapaper.Client.Forms
+@using RssToInstapaper.Client.Http
+@inject HttpClient Http
+@inject ApiAuthenticationStateProvider Auth
+@inject IClientUiExtensions UiExtensions
+
+<PageTitle>Settings - RSS to Instapaper</PageTitle>
+
+<MudText Typo="Typo.h4" HtmlTag="h1" Class="mb-4">Settings</MudText>
+
+<MudCard Class="mb-4" Style="width: 100%; max-width: 32rem" aria-labelledby="instapaper-heading">
+    <MudCardContent>
+        <MudText Typo="Typo.h6" HtmlTag="h2" id="instapaper-heading" Class="mb-2">Instapaper connection</MudText>
+
+        @if (_callbackMessage is not null)
+        {
+            <MudAlert Severity="@(Outcome == "connected" ? Severity.Success : Severity.Error)" Class="mb-3" role="status">@_callbackMessage</MudAlert>
+        }
+        @foreach (var error in _connectionErrors)
+        {
+            <MudAlert Severity="Severity.Error" Class="mb-3" role="alert">@error</MudAlert>
+        }
+
+        @if (Me is null)
+        {
+            <MudText Color="Color.Secondary">Loading…</MudText>
+        }
+        else if (Me.HasInstapaperCredentials)
+        {
+            @if (Me.InstapaperBlockedReason is not null)
+            {
+                <MudAlert Severity="Severity.Error" Class="mb-3 wrap-anywhere" role="alert">
+                    <strong>Pushes are paused.</strong> Instapaper reported: @Me.InstapaperBlockedReason
+                    <MudText Typo="Typo.caption" Class="d-block mt-2">
+                        For HTTP 401/403, reconnect or paste a new token below. For HTTP 402 (quota), press
+                        <em>Resume</em> once your Instapaper limit has reset.
+                    </MudText>
+                </MudAlert>
+            }
+            <MudText Class="mb-3">
+                @if (Me.InstapaperUsername is { } name)
+                {
+                    <span>Connected as <strong>@name</strong>.</span>
+                }
+                else
+                {
+                    <span>Connected with an access token.</span>
+                }
+                @if (Me.InstapaperConnectedUtc is { } connected)
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">Since @connected.ToLocalTime().ToString("d", System.Globalization.CultureInfo.CurrentCulture)</MudText>
+                }
+            </MudText>
+            <div class="d-flex flex-wrap gap-2">
+                @if (Me.InstapaperBlockedReason is not null)
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ResumeAsync" Disabled="_busy">Resume</MudButton>
+                }
+                <MudButton Variant="Variant.Outlined" Color="Color.Error" OnClick="DisconnectAsync" Disabled="_busy">Disconnect</MudButton>
+            </div>
+        }
+        else
+        {
+            @if (Me.InstapaperOAuthAvailable)
+            {
+                @* Full-page navigation: the server redirects on to Instapaper. *@
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Href="api/instapaper/connect">Connect Instapaper</MudButton>
+                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-2">
+                    Only works for accounts allowed by this Instapaper app (Owner Only apps: the app owner only).
+                </MudText>
+                <MudDivider Class="my-3" />
+            }
+
+            <EditForm EditContext="_tokenContext" OnValidSubmit="SaveTokenAsync">
+                <DataAnnotationsValidator />
+                <MudTextField @bind-Value="_tokenModel.AccessToken" For="() => _tokenModel.AccessToken" Label="Paste an access token"
+                              Variant="Variant.Outlined" InputType="InputType.Password" autocomplete="off" Disabled="_busy" Class="mb-3"
+                              HelperText="In the Instapaper developer dashboard open Applications, pick your app, then choose Generate access token." />
+                <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy">@(_busy ? "Saving…" : "Save token")</MudButton>
+            </EditForm>
+        }
+    </MudCardContent>
+</MudCard>
+
+<MudCard Class="mb-4" Style="width: 100%; max-width: 32rem" aria-labelledby="change-password-heading">
+    <MudCardContent>
+        <MudText Typo="Typo.h6" HtmlTag="h2" id="change-password-heading">Change password</MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">Your other signed-in devices will be signed out within a few minutes.</MudText>
+
+        <EditForm EditContext="_editContext" OnValidSubmit="SubmitAsync">
+            <DataAnnotationsValidator />
+
+            @if (_saved)
+            {
+                <MudAlert Severity="Severity.Success" Class="mb-3" role="status">Password changed.</MudAlert>
+            }
+            @foreach (var error in _generalErrors)
+            {
+                <MudAlert Severity="Severity.Error" Class="mb-3" role="alert">@error</MudAlert>
+            }
+
+            <MudTextField @bind-Value="_model.CurrentPassword" For="() => _model.CurrentPassword" Label="Current password" Variant="Variant.Outlined"
+                          InputType="InputType.Password" autocomplete="current-password" Disabled="_submitting" Class="mb-3" />
+            <MudTextField @bind-Value="_model.NewPassword" For="() => _model.NewPassword" Label="New password" Variant="Variant.Outlined"
+                          InputType="InputType.Password" autocomplete="new-password" Disabled="_submitting" Class="mb-3" />
+            <MudTextField @bind-Value="_model.ConfirmPassword" For="() => _model.ConfirmPassword" Label="Confirm new password" Variant="Variant.Outlined"
+                          InputType="InputType.Password" autocomplete="new-password" Disabled="_submitting" Class="mb-3" />
+            <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Disabled="_submitting">@(_submitting ? "Saving…" : "Change password")</MudButton>
+        </EditForm>
+    </MudCardContent>
+</MudCard>
+
+@if (UiExtensions.SettingsExtra is { } settingsExtra)
+{
+    <div class="mb-4">
+        <DynamicComponent Type="settingsExtra" />
+    </div>
+}
+
+<MudCard Style="width: 100%; max-width: 32rem" aria-labelledby="about-heading">
+    <MudCardContent>
+        <MudText Typo="Typo.h6" HtmlTag="h2" id="about-heading" Class="mb-1">About</MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">Source code and license information for RSS to Instapaper.</MudText>
+        <MudButton Variant="Variant.Outlined" Href="about" StartIcon="@Icons.Material.Filled.Info">About RSS to Instapaper</MudButton>
+    </MudCardContent>
+</MudCard>
+
+@code {
+    // Set by the OAuth callback redirect: /settings?instapaper=connected | error&reason=…
+    [SupplyParameterFromQuery(Name = "instapaper")] public string? Outcome { get; set; }
+    [SupplyParameterFromQuery(Name = "reason")] public string? Reason { get; set; }
+
+    private MeResponse? Me => Auth.CurrentUser;
+    private string? _callbackMessage;
+    private readonly List<string> _connectionErrors = [];
+    private AccessTokenModel _tokenModel = new();
+    private EditContext _tokenContext = default!;
+    private ServerValidation _tokenServerValidation = default!;
+    private bool _busy;
+
+    private ChangePasswordModel _model = new();
+    private EditContext _editContext = default!;
+    private ServerValidation _serverValidation = default!;
+    private readonly List<string> _generalErrors = [];
+    private bool _submitting;
+    private bool _saved;
+
+    protected override void OnInitialized()
+    {
+        ResetForm();
+        ResetTokenForm();
+    }
+
+    protected override void OnParametersSet() => _callbackMessage = InstapaperCallbackMessages.For(Outcome, Reason);
+
+    private void ResetTokenForm()
+    {
+        _tokenModel = new AccessTokenModel(); // don't keep the pasted token in memory once it is saved
+        _tokenContext = new EditContext(_tokenModel);
+        _tokenServerValidation = new ServerValidation(_tokenContext, AccessTokenModel.ServerFields);
+    }
+
+    private async Task SaveTokenAsync()
+    {
+        await RunConnectionActionAsync(async () =>
+        {
+            using var response = await Http.PutAsJsonAsync("api/user/credentials", _tokenModel.ToRequest());
+            if (response.IsSuccessStatusCode)
+            {
+                _callbackMessage = null;
+                ResetTokenForm();
+                return true;
+            }
+
+            _connectionErrors.AddRange(_tokenServerValidation.Apply(await ApiProblem.ReadAsync(response)));
+            return false;
+        });
+    }
+
+    private Task DisconnectAsync() => RunConnectionActionAsync(async () =>
+    {
+        using var response = await Http.DeleteAsync("api/user/credentials");
+        if (response.IsSuccessStatusCode) return true;
+        _connectionErrors.Add("Could not disconnect. Try again.");
+        return false;
+    });
+
+    private Task ResumeAsync() => RunConnectionActionAsync(async () =>
+    {
+        using var response = await Http.PostAsync("api/user/credentials/resume", content: null);
+        if (response.IsSuccessStatusCode) return true;
+        _connectionErrors.Add("Could not resume. Try again.");
+        return false;
+    });
+
+    /// <summary>
+    /// Runs a connection change. Only after a successful one is <c>/me</c> refreshed (so the card and banner reflect it):
+    /// a refresh swaps the auth state, which makes the route view remount this page and would wipe the error just shown.
+    /// </summary>
+    private async Task RunConnectionActionAsync(Func<Task<bool>> action)
+    {
+        _busy = true;
+        _connectionErrors.Clear();
+        _callbackMessage = null;
+        try
+        {
+            if (await action())
+            {
+                await Auth.Refresh();
+            }
+        }
+        catch (HttpRequestException)
+        {
+            _connectionErrors.Add("Could not reach the server. Try again.");
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void ResetForm()
+    {
+        _model = new ChangePasswordModel();
+        _editContext = new EditContext(_model);
+        _serverValidation = new ServerValidation(_editContext, ChangePasswordModel.ServerFields);
+    }
+
+    private async Task SubmitAsync()
+    {
+        _submitting = true;
+        _saved = false;
+        _generalErrors.Clear();
+
+        try
+        {
+            using var response = await Http.PutAsJsonAsync("api/user/password", _model.ToRequest());
+
+            if (response.IsSuccessStatusCode)
+            {
+                _saved = true;
+                ResetForm(); // don't keep passwords in memory or on screen
+                return;
+            }
+
+            var problem = await ApiProblem.ReadAsync(response);
+            if (response.StatusCode == HttpStatusCode.TooManyRequests)
+            {
+                _generalErrors.Add("Too many attempts. Wait a minute and try again.");
+            }
+            else
+            {
+                _generalErrors.AddRange(_serverValidation.Apply(problem));
+            }
+        }
+        catch (HttpRequestException)
+        {
+            _generalErrors.Add("Could not reach the server. Try again.");
+        }
+        finally
+        {
+            _submitting = false;
+        }
+    }
+}

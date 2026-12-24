@@ -58,4 +58,35 @@ public sealed class AddFeedModelTests
     [Fact]
     public void Mask_HidesPathAndQuery() =>
         FeedUrlMask.Mask("https://feeds.example.com/private/rss?token=secret").Should().Be("feeds.example.com/…");
+
+    [Fact]
+    public void AllowedPollIntervals_FiltersToUserLimits_AndPicksValidDefault()
+    {
+        var limits = new FeedLimitsDto { MinPollIntervalMinutes = 360, MaxPollIntervalMinutes = 720 };
+
+        AddFeedModel.AllowedPollIntervals(limits).Select(p => p.Minutes).Should().Equal(360, 720);
+        AddFeedModel.DefaultPollInterval(limits).Should().Be(360);
+        AddFeedModel.ForLimits(limits).PollIntervalMinutes.Should().Be(360);
+    }
+
+    [Fact]
+    public void AllowedPollIntervals_FallsBackToMinimumWhenNoPresetMatches()
+    {
+        var limits = new FeedLimitsDto { MinPollIntervalMinutes = 45, MaxPollIntervalMinutes = 50 };
+
+        AddFeedModel.AllowedPollIntervals(limits).Should().ContainSingle(p => p.Minutes == 45);
+        AddFeedModel.DefaultPollInterval(limits).Should().Be(45);
+    }
+
+    [Fact]
+    public void EditFeedModel_ClampsStoredIntervalIntoLimits_AndFiltersOptions()
+    {
+        var feed = new FeedSummaryDto { Title = "Feed", PollIntervalMinutes = 15 };
+        var limits = new FeedLimitsDto { MinPollIntervalMinutes = 360, MaxPollIntervalMinutes = 1440 };
+
+        var model = EditFeedModel.From(feed, limits);
+
+        model.PollIntervalMinutes.Should().Be(360);
+        model.IntervalOptions(limits).Select(o => o.Minutes).Should().Equal(360, 720, 1440);
+    }
 }

@@ -1,0 +1,33 @@
+<MudIconButton Icon="@Icon" Color="Color.Info" Size="Size.Medium" Class="@(State == FeedSyncState.Syncing ? "spin" : null)"
+               title="@Title" aria-label="@Title"
+               Disabled="@(Disabled || State != FeedSyncState.Idle || Busy)" OnClick="OnClick" />
+
+@code {
+    [Parameter] public FeedSyncState State { get; set; }
+
+    /// <summary>True while the request that schedules the sync is in flight.</summary>
+    [Parameter] public bool Busy { get; set; }
+
+    /// <summary>True when manual sync is blocked by feed state (e.g. paused) or cooldown.</summary>
+    [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>Accessible label/tooltip when <see cref="Disabled"/> is true.</summary>
+    [Parameter] public string? DisabledReason { get; set; }
+
+    [Parameter] public EventCallback OnClick { get; set; }
+
+    private string Icon => State switch
+    {
+        FeedSyncState.Scheduled => Icons.Material.Filled.HourglassTop,
+        _ => Icons.Material.Filled.Sync,
+    };
+
+    private string Title => Disabled && !string.IsNullOrWhiteSpace(DisabledReason)
+        ? DisabledReason
+        : State switch
+        {
+            FeedSyncState.Syncing => "Syncing…",
+            FeedSyncState.Scheduled => "Sync scheduled; it starts within a minute",
+            _ => "Sync now",
+        };
+}

@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Server\RssToInstapaper.Server.csproj" />
+    <ProjectReference Include="..\..\src\Server.Core\RssToInstapaper.Server.Core.csproj" />
   </ItemGroup>
 
 </Project>

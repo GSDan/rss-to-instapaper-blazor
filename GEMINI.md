@@ -41,7 +41,8 @@
 │   ├── 03-api-contracts.md     # Minimal API endpoints & DTO contracts
 │   ├── 04-ui-ux-blazor.md      # Blazor WASM screens, routes & state
 │   ├── 05-testing-strategy.md  # Unit test suite & validation cases
-│   └── 06-deployment-docker.md # Dockerfile, volume layouts & security
-├── src/                        # Source implementation (Client, Server, Shared)
+│   ├── 06-deployment-docker.md # Dockerfile, volume layouts & security
+│   └── 07-extensibility.md     # Core library composition, feed limits, outbound network & UI slots
+├── src/                        # Source implementation (Client, Client.Core, Server, Server.Core, Shared)
 └── tests/                      # xUnit test projects
 ```

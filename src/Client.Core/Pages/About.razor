@@ -1,0 +1,75 @@
+@page "/about"
+@attribute [AllowAnonymous]
+@inject IClientUiExtensions UiExtensions
+
+<PageTitle>About - RSS to Instapaper</PageTitle>
+
+<AuthorizeView>
+    <Authorized>
+        <MudButton Href="settings" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Class="mb-3">Settings</MudButton>
+    </Authorized>
+    <NotAuthorized>
+        <MudButton Href="login" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Class="mb-3">Sign in</MudButton>
+    </NotAuthorized>
+</AuthorizeView>
+
+<MudText Typo="Typo.h4" HtmlTag="h1" Class="mb-4">About</MudText>
+
+@if (UiExtensions.AboutPageOverride is { } aboutOverride)
+{
+    <DynamicComponent Type="aboutOverride" />
+}
+else
+{
+<MudCard Class="mb-4" Style="width: 100%; max-width: 40rem" aria-labelledby="project-heading">
+    <MudCardContent>
+        <div class="d-flex flex-wrap align-center gap-2 mb-2">
+            <MudText Typo="Typo.h6" HtmlTag="h2" id="project-heading">RSS to Instapaper</MudText>
+            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">Version @AppVersion.Current</MudChip>
+        </div>
+        <MudText Typo="Typo.body1" Class="mb-2">
+            A self-hosted, multi-user appliance that monitors private and public RSS/Atom feeds and syncs articles directly to your Instapaper account.
+        </MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
+            Copyright &copy; 2026 User-First Solutions
+        </MudText>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                   Href="@RepositoryUrl" Target="_blank" rel="noopener noreferrer"
+                   StartIcon="@Icons.Material.Filled.Code">
+            View source on GitHub
+        </MudButton>
+    </MudCardContent>
+</MudCard>
+
+<MudCard Style="width: 100%; max-width: 40rem" aria-labelledby="license-heading">
+    <MudCardContent>
+        <MudText Typo="Typo.h6" HtmlTag="h2" id="license-heading" Class="mb-2">License (GNU AGPL-3.0-or-later)</MudText>
+        <MudText Typo="Typo.body2" Class="mb-3">
+            RSS to Instapaper is free, open-source software licensed under the <strong>GNU Affero General Public License</strong>,
+            version 3, or (at your option) any later version (<code>AGPL-3.0-or-later</code>).
+        </MudText>
+        <ul class="pl-5 mb-3" style="list-style: disc">
+            <li><MudText Typo="Typo.body2">You may freely run, study, share, and modify the software.</MudText></li>
+            <li><MudText Typo="Typo.body2">If you redistribute the software or host a modified version that users interact with over a network, you must make the corresponding source code available under the same license.</MudText></li>
+            <li><MudText Typo="Typo.body2">This program is distributed in the hope that it will be useful, but <strong>without any warranty</strong>; without even the implied warranty of merchantability or fitness for a particular purpose.</MudText></li>
+        </ul>
+        <div class="d-flex flex-wrap gap-2">
+            <MudButton Variant="Variant.Outlined" Href="@LicenseUrl" Target="_blank" rel="noopener noreferrer">
+                Read LICENSE.txt
+            </MudButton>
+            <MudButton Variant="Variant.Outlined" Href="@NoticesUrl" Target="_blank" rel="noopener noreferrer">
+                Third-party notices
+            </MudButton>
+            <MudButton Variant="Variant.Text" Href="https://www.gnu.org/licenses/agpl-3.0.html" Target="_blank" rel="noopener noreferrer">
+                GNU AGPL-3.0 text
+            </MudButton>
+        </div>
+    </MudCardContent>
+</MudCard>
+}
+
+@code {
+    private const string RepositoryUrl = "https://github.com/GSDan/rss-to-instapaper-blazor";
+    private const string LicenseUrl = RepositoryUrl + "/blob/main/LICENSE.txt";
+    private const string NoticesUrl = RepositoryUrl + "/blob/main/THIRD-PARTY-NOTICES.md";
+}

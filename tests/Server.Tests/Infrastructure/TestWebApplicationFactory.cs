@@ -24,6 +24,12 @@ namespace RssToInstapaper.Server.Tests.Infrastructure;
 public sealed class TestWebApplicationFactory : WebApplicationFactory<Program>
 {
     private readonly SqliteConnection _connection = new(SqliteTestDatabase.ConnectionString);
+    private readonly Action<IServiceCollection>? _configureServices;
+
+    public TestWebApplicationFactory() : this(null) { }
+
+    internal TestWebApplicationFactory(Action<IServiceCollection>? configureServices) =>
+        _configureServices = configureServices;
 
     public string DataDirectory { get; } =
         Path.Combine(Path.GetTempPath(), "rss-to-instapaper-tests", Guid.NewGuid().ToString("N"));
@@ -85,6 +91,7 @@ public sealed class TestWebApplicationFactory : WebApplicationFactory<Program>
 
             _connection.Open();
             services.AddDbContext<AppDbContext>(options => options.UseAppSqlite(_connection));
+            _configureServices?.Invoke(services);
         });
     }
 

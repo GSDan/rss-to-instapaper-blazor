@@ -1,0 +1,135 @@
+@page "/login"
+@layout CenteredLayout
+@attribute [AllowAnonymous]
+@using System.ComponentModel.DataAnnotations
+@using System.Net
+@using RssToInstapaper.Client.Http
+@using RssToInstapaper.Shared.Contracts
+@inject HttpClient Http
+@inject ApiAuthenticationStateProvider Auth
+@inject NavigationManager Navigation
+@inject IClientUiExtensions UiExtensions
+
+<PageTitle>Sign in - RSS to Instapaper</PageTitle>
+
+<MudText Typo="Typo.h4" HtmlTag="h1" Class="mb-4">Sign in</MudText>
+
+<EditForm EditContext="_editContext" OnValidSubmit="SubmitAsync">
+    <DataAnnotationsValidator />
+
+    @if (_error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-3" role="alert">@_error</MudAlert>
+    }
+
+    <MudTextField @bind-Value="_model.Username" For="() => _model.Username" Label="Username" Variant="Variant.Outlined"
+                  Class="mb-3" Disabled="_submitting" AutoFocus="true" autocomplete="username" Immediate="true" />
+    <MudTextField @bind-Value="_model.Password" For="() => _model.Password" Label="Password" Variant="Variant.Outlined"
+                  InputType="InputType.Password" Class="mb-4" Disabled="_submitting" autocomplete="current-password" Immediate="true" />
+
+    <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Disabled="_submitting">
+        @if (_submitting)
+        {
+            <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+            <span>Signing in…</span>
+        }
+        else
+        {
+            <span>Sign in</span>
+        }
+    </MudButton>
+</EditForm>
+
+@if (UiExtensions.LoginFooterExtra is { } loginFooter)
+{
+    <div class="mt-4">
+        <DynamicComponent Type="loginFooter" />
+    </div>
+}
+
+<MudDivider Class="my-4" />
+<div class="d-flex justify-center">
+    <MudLink Href="about" Typo="Typo.body2" Color="Color.Secondary">About &amp; License</MudLink>
+</div>
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationStateTask { get; set; }
+
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    public string? ReturnUrlParameter { get; set; }
+
+    private readonly LoginModel _model = new();
+    private EditContext _editContext = default!;
+    private string? _error;
+    private bool _submitting;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _editContext = new EditContext(_model);
+
+        // Already signed in (e.g. a bookmarked /login): carry straight on.
+        if (AuthenticationStateTask is not null)
+        {
+            var state = await AuthenticationStateTask;
+            if (state.User.Identity?.IsAuthenticated == true)
+            {
+                Navigation.NavigateTo(ReturnUrl.Sanitize(ReturnUrlParameter), replace: true);
+            }
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        _submitting = true;
+        _error = null;
+
+        try
+        {
+            using var response = await Http.PostAsJsonAsync("api/auth/login",
+                new LoginRequest { Username = _model.Username.Trim(), Password = _model.Password });
+
+            if (response.IsSuccessStatusCode)
+            {
+                // Wait for the new auth state before navigating, so the target page doesn't bounce back here.
+                await Auth.Refresh();
+                Navigation.NavigateTo(ReturnUrl.Sanitize(ReturnUrlParameter), replace: true);
+                return;
+            }
+
+            _model.Password = string.Empty; // never leave a rejected password in the form
+            var problem = await ApiProblem.ReadAsync(response);
+            _error = response.StatusCode switch
+            {
+                HttpStatusCode.Unauthorized => "Invalid username or password. Repeated failures temporarily lock the account.",
+                HttpStatusCode.TooManyRequests => "Too many sign-in attempts. Wait a minute and try again.",
+                _ when problem.IsAntiforgeryFailure => await RefreshTokenAsync(),
+                _ => problem.Detail ?? problem.Title ?? "Sign-in failed. Please try again.",
+            };
+        }
+        catch (HttpRequestException)
+        {
+            _error = "Could not reach the server. Check that it is running and try again.";
+        }
+        finally
+        {
+            _submitting = false;
+        }
+    }
+
+    private async Task<string> RefreshTokenAsync()
+    {
+        // Any GET /api/* issues a fresh token, so simply resubmitting works.
+        try { using var _ = await Http.GetAsync("api/bootstrap/status"); } catch (HttpRequestException) { }
+        return "Your security token had expired. Please sign in again.";
+    }
+
+    private sealed class LoginModel
+    {
+        [Required(ErrorMessage = "Username is required.")]
+        public string Username { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Password is required.")]
+        public string Password { get; set; } = string.Empty;
+    }
+}

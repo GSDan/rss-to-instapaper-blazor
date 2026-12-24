@@ -102,6 +102,27 @@ public sealed class FeedPollingBackgroundServiceTests : IngestionTestBase
     }
 
     [Fact]
+    public async Task Tick_PausedFeed_IsNeitherPolledNorPushed()
+    {
+        AddArticle();
+        await using (var db = NewDb())
+        {
+            var feed = await db.FeedSubscriptions.SingleAsync();
+            feed.IsPaused = true;
+            feed.NextPollUtc = Start;
+            await db.SaveChangesAsync();
+        }
+        await using var sp = BuildServices();
+
+        await NewService(sp).RunTickAsync(default);
+
+        await Fetcher.DidNotReceiveWithAnyArgs().FetchAsync(default!, default);
+        await Bookmarks.DidNotReceiveWithAnyArgs().AddAsync(default!, default!, default);
+        await using var check = NewDb();
+        (await check.FeedArticles.SingleAsync()).Status.Should().Be(SyncStatus.Pending);
+    }
+
+    [Fact]
     public async Task Tick_BlockedUser_IsNotPushed_AndTheirFeedReportsError()
     {
         AddArticle();

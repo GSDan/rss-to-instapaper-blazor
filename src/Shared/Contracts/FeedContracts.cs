@@ -70,6 +70,9 @@ public sealed record FeedSummaryDto
     public int PushedArticlesCount { get; init; }
     public int FailedArticlesCount { get; init; }
 
+    /// <summary>True when scheduled polling and background pushes are paused for this feed.</summary>
+    public bool IsPaused { get; init; }
+
     /// <summary><c>Scheduled</c> means due at the next tick (a manual sync, or a new feed); <c>Syncing</c> means being read now.</summary>
     public FeedSyncState SyncState { get; init; } = FeedSyncState.Idle;
 }

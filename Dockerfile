@@ -5,7 +5,9 @@ WORKDIR /src
 # Restore first so the layer is cached until a project/package file changes
 COPY Directory.Build.props Directory.Packages.props ./
 COPY src/Shared/*.csproj src/Shared/
+COPY src/Client.Core/*.csproj src/Client.Core/
 COPY src/Client/*.csproj src/Client/
+COPY src/Server.Core/*.csproj src/Server.Core/
 COPY src/Server/*.csproj src/Server/
 RUN dotnet restore src/Server/RssToInstapaper.Server.csproj
 

@@ -44,6 +44,7 @@ Refer to the `specs/` directory for full Spec-Driven Development (SDD) documenta
 - [04. UI & UX (Blazor WASM)](specs/04-ui-ux-blazor.md)
 - [05. Testing Strategy & Unit Tests](specs/05-testing-strategy.md)
 - [06. Deployment & Docker](specs/06-deployment-docker.md)
+- [07. Extensibility & Host Composition](specs/07-extensibility.md)
 
 ## License
 Copyright (C) 2026 User-First Solutions.

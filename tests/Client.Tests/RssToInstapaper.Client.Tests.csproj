@@ -19,6 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Client.Core\RssToInstapaper.Client.Core.csproj" />
     <ProjectReference Include="..\..\src\Client\RssToInstapaper.Client.csproj" />
   </ItemGroup>
 

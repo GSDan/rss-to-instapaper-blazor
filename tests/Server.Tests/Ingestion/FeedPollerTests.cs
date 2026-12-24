@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using RssToInstapaper.Server.Feeds;
 using RssToInstapaper.Server.Ingestion;
@@ -128,5 +130,40 @@ public sealed class FeedPollerTests : IngestionTestBase
     {
         FeedPoller.ToPlainText(new string('x', 800), FeedPoller.MaxSummaryLength)!.Length.Should().Be(500);
         FeedPoller.ToPlainText("  <br/> ", 500).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Poll_ClampsScheduledNextPollToUserLimits_WithoutMutatingStoredInterval()
+    {
+        FeedReturns(Item("a", 1));
+        var limits = Substitute.For<IFeedLimitsService>();
+        limits.GetLimitsAsync(UserId, Arg.Any<CancellationToken>())
+            .Returns(UserFeedLimits.Unlimited with { MinPollIntervalMinutes = 360 });
+
+        await using (var db = NewDb())
+        {
+            var poller = new FeedPoller(db, Fetcher, Clock, NullLogger<FeedPoller>.Instance, limits);
+            await poller.PollAsync(FeedId, default);
+        }
+
+        await using var check = NewDb();
+        var polled = await check.FeedSubscriptions.SingleAsync();
+        polled.PollIntervalMinutes.Should().Be(60, "stored preference is preserved");
+        polled.NextPollUtc.Should().Be(Start.AddMinutes(360), "effective next poll respects the user's minimum interval");
+    }
+
+    [Fact]
+    public async Task Poll_PausedFeed_IsSkipped()
+    {
+        FeedReturns(Item("a", 1));
+        await using (var db = NewDb())
+        {
+            (await db.FeedSubscriptions.SingleAsync()).IsPaused = true;
+            await db.SaveChangesAsync();
+        }
+
+        await PollAsync();
+
+        await Fetcher.DidNotReceiveWithAnyArgs().FetchAsync(default!, default);
     }
 }

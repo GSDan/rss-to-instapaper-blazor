@@ -30,6 +30,9 @@ public sealed record MeResponse
     /// <summary>True when Client ID, Client Secret and Public Base URL are all configured.</summary>
     public bool InstapaperOAuthAvailable { get; init; }
 
+    /// <summary>Effective feed limits for the user (specs/07-extensibility.md §3.4).</summary>
+    public FeedLimitsDto FeedLimits { get; init; } = new();
+
     public bool IsAdmin => string.Equals(Role, Roles.Admin, StringComparison.Ordinal);
 }
 

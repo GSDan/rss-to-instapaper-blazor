@@ -1,0 +1,143 @@
+@using RssToInstapaper.Client.Forms
+@using RssToInstapaper.Client.Http
+@inject HttpClient Http
+@inject ApiAuthenticationStateProvider Auth
+@inject IClientUiExtensions UiExtensions
+
+@* The form lives inside the dialog content (dialogs render in MudDialogProvider, outside this component's tree);
+   the footer's submit button points at it through the HTML form attribute. *@
+<MudDialog Visible="Visible" VisibleChanged="OnVisibleChanged" Options="Options">
+    <TitleContent>
+        <MudText Typo="Typo.h6" HtmlTag="h2">Edit feed</MudText>
+    </TitleContent>
+    <DialogContent>
+        <div class="dialog-scroll-content">
+        <EditForm id="edit-feed-form" EditContext="_context" OnValidSubmit="SubmitAsync">
+            <DataAnnotationsValidator />
+
+            @foreach (var error in _generalErrors)
+            {
+                <MudAlert Severity="Severity.Error" Class="mb-3 wrap-anywhere" role="alert">@error</MudAlert>
+            }
+
+            <MudTextField @bind-Value="_model.Title" For="() => _model.Title" Label="Title" Variant="Variant.Outlined"
+                          autocomplete="off" Class="mb-3" />
+
+            <MudSelect T="int" @bind-Value="_model.PollIntervalMinutes" For="() => _model.PollIntervalMinutes"
+                       Label="Check for new articles" Variant="Variant.Outlined" Class="mb-3">
+                @foreach (var (minutes, label) in _model.IntervalOptions(FeedLimits))
+                {
+                    <MudSelectItem T="int" Value="minutes">@label</MudSelectItem>
+                }
+            </MudSelect>
+            @if (FeedLimits is { MinPollIntervalMinutes: > 15 } && UiExtensions.PollIntervalNotice is { } pollNotice)
+            {
+                <div class="mb-3">
+                    <DynamicComponent Type="pollNotice" />
+                </div>
+            }
+
+            <MudText Typo="Typo.subtitle2">What to send to Instapaper</MudText>
+            <MudRadioGroup T="bool" @bind-Value="_model.PreferFeedContent" Class="d-flex flex-column gap-1">
+                <MudRadio T="bool" Value="false" Color="Color.Primary">Send the URL only (Instapaper fetches the page)</MudRadio>
+                <MudRadio T="bool" Value="true" Color="Color.Primary">Push the article content from the feed</MudRadio>
+            </MudRadioGroup>
+            @if (_model.PreferFeedContent)
+            {
+                <MudCheckBox T="bool" @bind-Value="_model.FallbackToUrlIfContentMissing" Color="Color.Primary">Fall back to URL scrape if full content is missing</MudCheckBox>
+            }
+            @if (_model.PreferFeedContent != Feed.PreferFeedContent)
+            {
+                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block" role="status">This will only apply to articles synced from now on.</MudText>
+            }
+        </EditForm>
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <div class="d-flex flex-wrap justify-end gap-2 pa-2 w-100">
+            <MudButton Variant="Variant.Outlined" OnClick="Close" Disabled="_submitting">Cancel</MudButton>
+            <MudButton ButtonType="ButtonType.Submit" form="edit-feed-form" Variant="Variant.Filled" Color="Color.Primary"
+                       Disabled="_submitting">@(_submitting ? "Saving…" : "Save changes")</MudButton>
+        </div>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [Parameter, EditorRequired] public FeedSummaryDto Feed { get; set; } = default!;
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<FeedSummaryDto> OnSaved { get; set; }
+
+    private FeedLimitsDto? FeedLimits => Auth.CurrentUser?.FeedLimits;
+
+    private EditFeedModel _model = new();
+    private EditContext _context = default!;
+    private ServerValidation _serverValidation = default!;
+    private readonly List<string> _generalErrors = [];
+    private bool _submitting;
+
+    private bool _wasVisible;
+
+    // The dialog stays mounted and is shown/hidden through Visible; each time it opens it starts from the feed's current values.
+    protected override void OnParametersSet()
+    {
+        if (Visible && !_wasVisible)
+        {
+            Reset();
+        }
+        _wasVisible = Visible;
+    }
+
+    private void Reset()
+    {
+        _generalErrors.Clear();
+        _submitting = false;
+        _model = EditFeedModel.From(Feed, FeedLimits);
+        _context = new EditContext(_model);
+        _serverValidation = new ServerValidation(_context, EditFeedModel.ServerFields);
+    }
+
+    private Task Close() => _submitting ? Task.CompletedTask : OnClose.InvokeAsync();
+
+    private DialogOptions Options => new()
+    {
+        CloseOnEscapeKey = !_submitting,
+        BackdropClick = false,
+        MaxWidth = MaxWidth.Small,
+        FullWidth = true,
+    };
+
+    private Task OnVisibleChanged(bool visible) => visible ? Task.CompletedTask : Close();
+
+    private async Task SubmitAsync()
+    {
+        _submitting = true;
+        _generalErrors.Clear();
+        try
+        {
+            using var response = await Http.PutAsJsonAsync($"api/feeds/{Feed.Id}", _model.ToRequest());
+            if (response.IsSuccessStatusCode)
+            {
+                var updated = await response.Content.ReadFromJsonAsync<FeedSummaryDto>();
+                await OnSaved.InvokeAsync(updated);
+                return;
+            }
+
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                _generalErrors.Add("This feed no longer exists.");
+                return;
+            }
+
+            _generalErrors.AddRange(_serverValidation.Apply(await ApiProblem.ReadAsync(response)));
+        }
+        catch (HttpRequestException)
+        {
+            _generalErrors.Add("Could not reach the server. Try again.");
+        }
+        finally
+        {
+            _submitting = false;
+        }
+    }
+}
