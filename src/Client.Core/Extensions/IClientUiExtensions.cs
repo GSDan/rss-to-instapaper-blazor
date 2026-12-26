@@ -18,6 +18,7 @@ public interface IClientUiExtensions
     Type? AdminUsersSectionOverride => null;
     Type? AdminExtra => null;
     Type? AboutPageOverride => null;
+    Type? AnonymousHomeOverride => null;
 }
 
 /// <summary>Default no-op UI extensions for the self-hosted client.</summary>

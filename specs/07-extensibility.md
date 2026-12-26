@@ -241,3 +241,4 @@ Each `Type?` slot is a nullable Razor component type rendered via `<DynamicCompo
 | `AdminUsersSectionOverride` (`Type?`) | `Admin.razor` (replaces default Users card) | Replaces the default Users card and skips calling `GET /api/admin/users`. |
 | `AdminExtra` (`Type?`) | `Admin.razor` (below existing admin sections) | Additional admin management card(s). |
 | `AboutPageOverride` (`Type?`) | `About.razor` (replaces default body when non-null) | Allows a custom host to supply its own About/legal/attribution view at `/about` without causing a duplicate `@page "/about"` route conflict. |
+| `AnonymousHomeOverride` (`Type?`) | `App.razor` (inside `<AuthorizeRouteView><NotAuthorized>` for `Pages.Home`) | Renders a public landing page at `/` for unauthenticated visitors while keeping `/` as the authenticated Dashboard for signed-in users; defaults to `null` (redirects to `/login`). |

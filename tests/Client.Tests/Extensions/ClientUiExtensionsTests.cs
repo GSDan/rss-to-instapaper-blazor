@@ -20,5 +20,6 @@ public sealed class ClientUiExtensionsTests
         extensions.AdminUsersSectionOverride.Should().BeNull();
         extensions.AdminExtra.Should().BeNull();
         extensions.AboutPageOverride.Should().BeNull();
+        extensions.AnonymousHomeOverride.Should().BeNull();
     }
 }

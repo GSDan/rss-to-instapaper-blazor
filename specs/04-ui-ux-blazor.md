@@ -49,7 +49,7 @@ The client uses **MudBlazor** for all UI: `MudLayout`/`MudAppBar`/`MudDrawer` fo
   - `CurrentUser` exposes the full `MeResponse`, e.g. for the Instapaper banner.
 - Pages are deny-by-default: `Pages/_Imports.razor` applies `[Authorize]`, and only `/setup`, `/login`, `/register`, `/about` and the not-found page opt out with `[AllowAnonymous]`.
 - `AuthorizeRouteView` handles access:
-  - Anonymous users are sent to `/login?returnUrl=<current page>`.
+  - Anonymous users are sent to `/login?returnUrl=<current page>` (except on `/` when a host supplies `IClientUiExtensions.AnonymousHomeOverride`, which renders that component instead of redirecting; `07-extensibility.md` §5.2).
   - Signed-in users without permission (e.g. non-admins on `/admin`) see a "Not allowed" message.
 - `ProvisioningGuard` (wrapping the `Router` in `App.razor`) redirects every route to `/setup` while unprovisioned:
   - It renders nothing until the status is known, so other pages never flash up or call APIs that would answer `428`.

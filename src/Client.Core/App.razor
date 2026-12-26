@@ -1,4 +1,5 @@
 @using System.Reflection
+@inject IClientUiExtensions UiExtensions
 
 <MudThemeProvider @ref="_themeProvider" Theme="_theme" @bind-IsDarkMode="_isDarkMode" />
 <MudPopoverProvider />
@@ -16,7 +17,14 @@
                 <NotAuthorized>
                     @if (context.User.Identity?.IsAuthenticated != true)
                     {
-                        <RedirectToLogin />
+                        @if (routeData.PageType == typeof(Pages.Home) && UiExtensions.AnonymousHomeOverride is { } anonymousHome)
+                        {
+                            <DynamicComponent Type="anonymousHome" />
+                        }
+                        else
+                        {
+                            <RedirectToLogin />
+                        }
                     }
                     else
                     {
